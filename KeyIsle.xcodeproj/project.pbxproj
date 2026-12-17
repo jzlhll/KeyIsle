@@ -1,0 +1,358 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 46;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		011CC3D4E00F5AAC7F32052B /* Input.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7A96609878C8B69BDC0838BC /* Input.cpp */; };
+		03D8A98BD1B823E66E11BD13 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 416C661D6BEC4BFB7513D699 /* Cocoa.framework */; };
+		04025CDBCED73941A7B4221B /* Overlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3F61D82FEC452166956BBEA /* Overlay.swift */; };
+		1A17DA0483BE5B955FF98B86 /* Editor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F84D0460F0A6230FB9F7F3E /* Editor.swift */; };
+		2A175E2EBB204C65316739EB /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = C26F42E64FD17895F551051A /* main.swift */; };
+		A4D073CCD256A654C76FDBE9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8BF677A139692E768B2AC78A /* Assets.xcassets */; };
+		F3394F3C45CBCA3F7ADDF75A /* Layout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96EDC9F86602079AD9974319 /* Layout.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0F84D0460F0A6230FB9F7F3E /* Editor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Editor.swift; sourceTree = "<group>"; };
+		416C661D6BEC4BFB7513D699 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = System/Library/Frameworks/Cocoa.framework; sourceTree = SDKROOT; };
+		713772CE8F84364E1AEFD50E /* Input.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = Input.h; sourceTree = "<group>"; };
+		7A96609878C8B69BDC0838BC /* Input.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; path = Input.cpp; sourceTree = "<group>"; };
+		7AB195D68195769DC6184029 /* 键屿 KeyIsle.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "键屿 KeyIsle.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		8BF677A139692E768B2AC78A /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		96EDC9F86602079AD9974319 /* Layout.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Layout.swift; sourceTree = "<group>"; };
+		C26F42E64FD17895F551051A /* main.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		D3F61D82FEC452166956BBEA /* Overlay.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Overlay.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		BEB13E676E8A662741CBF5BA /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				03D8A98BD1B823E66E11BD13 /* Cocoa.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		2E4C157F38058C2EB8A9FDB9 /* OS X */ = {
+			isa = PBXGroup;
+			children = (
+				416C661D6BEC4BFB7513D699 /* Cocoa.framework */,
+			);
+			name = "OS X";
+			sourceTree = "<group>";
+		};
+		2E70A75255E719F66F99EF32 /* KeyIsle */ = {
+			isa = PBXGroup;
+			children = (
+				0F84D0460F0A6230FB9F7F3E /* Editor.swift */,
+				7A96609878C8B69BDC0838BC /* Input.cpp */,
+				713772CE8F84364E1AEFD50E /* Input.h */,
+				96EDC9F86602079AD9974319 /* Layout.swift */,
+				D3F61D82FEC452166956BBEA /* Overlay.swift */,
+				C26F42E64FD17895F551051A /* main.swift */,
+				8BF677A139692E768B2AC78A /* Assets.xcassets */,
+			);
+			name = KeyIsle;
+			path = KeyIsle;
+			sourceTree = "<group>";
+		};
+		3536FEEA7BF9B4120ABFAA6F /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				2E4C157F38058C2EB8A9FDB9 /* OS X */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		D52F15FD43051D9B44912A49 = {
+			isa = PBXGroup;
+			children = (
+				F6C97B8E9788559F058F0977 /* Products */,
+				3536FEEA7BF9B4120ABFAA6F /* Frameworks */,
+				2E70A75255E719F66F99EF32 /* KeyIsle */,
+			);
+			sourceTree = "<group>";
+		};
+		F6C97B8E9788559F058F0977 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7AB195D68195769DC6184029 /* 键屿 KeyIsle.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7528A426C2792AB288E5CC6E /* KeyIsle */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E6B6495449AFF60D7FF2593C /* Build configuration list for PBXNativeTarget "KeyIsle" */;
+			buildPhases = (
+				FF6F2C48E6D6B8A5E97A3FB7 /* Sources */,
+				BEB13E676E8A662741CBF5BA /* Frameworks */,
+				13503A2CB8A8FAA8E935F54C /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = KeyIsle;
+			productName = KeyIsle;
+			productReference = 7AB195D68195769DC6184029 /* 键屿 KeyIsle.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		AA776D20810B58A364B5CB8F /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = 2E383014B2CA098A37EA79E8 /* Build configuration list for PBXProject "KeyIsle" */;
+			compatibilityVersion = "Xcode 3.2";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = D52F15FD43051D9B44912A49;
+			minimizedProjectReferenceProxies = 0;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = F6C97B8E9788559F058F0977 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				7528A426C2792AB288E5CC6E /* KeyIsle */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		13503A2CB8A8FAA8E935F54C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A4D073CCD256A654C76FDBE9 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		FF6F2C48E6D6B8A5E97A3FB7 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1A17DA0483BE5B955FF98B86 /* Editor.swift in Sources */,
+				011CC3D4E00F5AAC7F32052B /* Input.cpp in Sources */,
+				F3394F3C45CBCA3F7ADDF75A /* Layout.swift in Sources */,
+				04025CDBCED73941A7B4221B /* Overlay.swift in Sources */,
+				2A175E2EBB204C65316739EB /* main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		02A21D9650166655098B39D1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		64A3E917F07F3087F18213C6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "键屿 KeyIsle";
+				INFOPLIST_KEY_LSUIElement = YES;
+				PRODUCT_NAME = "键屿 KeyIsle";
+				PRODUCT_MODULE_NAME = KeyIsle;
+				EXECUTABLE_NAME = KeyIsle;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.jzlhll.TapDeckMac;
+				SDKROOT = macosx;
+				SWIFT_OBJC_BRIDGING_HEADER = KeyIsle/Input.h;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		DC74ACD932C2389BF5FABECB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "键屿 KeyIsle";
+				INFOPLIST_KEY_LSUIElement = YES;
+				PRODUCT_NAME = "键屿 KeyIsle";
+				PRODUCT_MODULE_NAME = KeyIsle;
+				EXECUTABLE_NAME = KeyIsle;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.jzlhll.TapDeckMac;
+				SDKROOT = macosx;
+				SWIFT_OBJC_BRIDGING_HEADER = KeyIsle/Input.h;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		E61A259A11BA465B1B08B2DE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		2E383014B2CA098A37EA79E8 /* Build configuration list for PBXProject "KeyIsle" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				02A21D9650166655098B39D1 /* Debug */,
+				E61A259A11BA465B1B08B2DE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E6B6495449AFF60D7FF2593C /* Build configuration list for PBXNativeTarget "KeyIsle" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				64A3E917F07F3087F18213C6 /* Release */,
+				DC74ACD932C2389BF5FABECB /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = AA776D20810B58A364B5CB8F /* Project object */;
+}
