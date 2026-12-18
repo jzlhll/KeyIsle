@@ -21,15 +21,29 @@ func keyTitle(_ keys: [UInt16]) -> String {
     keys.map { keyNames[$0] ?? "?" }.joined(separator: "+")
 }
 
-enum Wheel: Int32, Codable {
-    case up = 1, down = -1
-    var title: String { self == .up ? "滚上" : "滚下" }
+// 滚轮沿用旧方案的方向值。M4、M5 对应从零开始计数的系统鼠标键号。
+enum MouseAction: Int32, Codable {
+    case up = 1, down = -1, side4 = 3, side5 = 4
+
+    var isScroll: Bool { self == .up || self == .down }
+
+    var title: String {
+        switch self {
+        case .up: return "滚上"
+        case .down: return "滚下"
+        case .side4: return "侧下"
+        case .side5: return "侧上"
+        }
+    }
 }
 
 struct Pad: Codable, Identifiable {
     var id = UUID()
     var keys: [UInt16]
-    var wheel: Wheel?
+    var mouse: MouseAction?
+    var repeats = false
+    var repeatIntervalMS = 300
+    static let repeatRange = 100...2000
     var label = ""
     var size = 80.0
     var opacity = 0.35
@@ -37,9 +51,7 @@ struct Pad: Codable, Identifiable {
     var y = 0.5
 
     var mapping: String {
-        let prefix = keyTitle(keys)
-        guard let wheel else { return prefix }
-        return prefix.isEmpty ? wheel.title : prefix + "+" + wheel.title
+        mouse?.title ?? keyTitle(keys)
     }
 
     // 原点沿用旧布局的左下角，编辑画布以左上角为原点。
@@ -61,21 +73,30 @@ struct Pad: Codable, Identifiable {
 
 // 兼容旧版单主键和修饰键掩码，下一次保存时统一写为有序键码。
 extension Pad {
-    private enum Legacy: CodingKey { case key, modifiers }
+    private enum Legacy: CodingKey { case key, modifiers, wheel }
 
     init(from decoder: Decoder) throws {
         let data = try decoder.container(keyedBy: CodingKeys.self)
-        if let list = try data.decodeIfPresent([UInt16].self, forKey: .keys) {
+        let old = try decoder.container(keyedBy: Legacy.self)
+        mouse = try data.decodeIfPresent(MouseAction.self, forKey: .mouse)
+            ?? old.decodeIfPresent(MouseAction.self, forKey: .wheel)
+        repeats = try data.decodeIfPresent(Bool.self, forKey: .repeats) ?? false
+        if let interval = try data.decodeIfPresent(Int.self, forKey: .repeatIntervalMS),
+           Self.repeatRange.contains(interval) {
+            repeatIntervalMS = interval
+        }
+        if mouse != nil {
+            // 旧方案中的滚轮不再附带修饰键。
+            keys = []
+        } else if let list = try data.decodeIfPresent([UInt16].self, forKey: .keys) {
             keys = list
         } else {
-            let old = try decoder.container(keyedBy: Legacy.self)
             let mask = try old.decode(UInt32.self, forKey: .modifiers)
             let main = try old.decode(UInt16.self, forKey: .key)
             keys = modifierCodes.indices.filter { mask & (1 << $0) != 0 }.map { modifierCodes[$0] }
             if !keys.contains(main) { keys.append(main) }
         }
         id = try data.decode(UUID.self, forKey: .id)
-        wheel = try data.decodeIfPresent(Wheel.self, forKey: .wheel)
         label = try data.decode(String.self, forKey: .label)
         size = try data.decode(Double.self, forKey: .size)
         opacity = try data.decode(Double.self, forKey: .opacity)
@@ -93,9 +114,6 @@ struct Profile: Codable, Identifiable {
 struct Layout: Codable {
     var profiles = [Profile(name: "默认方案", pads: [])]
     var current = 0
-    var shortcuts: [[UInt16]]?
-    static let defaults: [[UInt16]] = [[59, 58, 4], [59, 58, 14]]
-    var bindings: [[UInt16]] { shortcuts ?? Self.defaults }
 
     static func load() -> Layout {
         guard let data = UserDefaults.standard.data(forKey: "layout"),

@@ -9,24 +9,38 @@ func eventFlags(_ keys: [UInt16]) -> CGEventFlags {
     return flags
 }
 
-// 镂空的三个箭头沿滚轮排列，透出按钮底色。
+// 单击用两个叠放的实心箭头，连发用三个分开的实心箭头。
 private struct WheelGlyph: Shape {
+    let repeats: Bool
+
     func path(in rect: CGRect) -> Path {
         var path = Capsule().path(in: rect)
-        let unit = rect.width
-        for offset: CGFloat in [-0.5, 0, 0.5] {
-            let y = rect.midY + offset * unit
-            path.move(to: CGPoint(x: rect.midX, y: y - 0.2 * unit))
-            path.addLine(to: CGPoint(x: rect.midX + 0.27 * unit, y: y + 0.17 * unit))
-            path.addLine(to: CGPoint(x: rect.midX - 0.27 * unit, y: y + 0.17 * unit))
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.midX + x * rect.width, y: rect.midY + y * rect.width)
+        }
+        if repeats {
+            for offset: CGFloat in [-0.5, 0, 0.5] {
+                path.move(to: point(0, offset - 0.2))
+                path.addLine(to: point(0.27, offset + 0.17))
+                path.addLine(to: point(-0.27, offset + 0.17))
+                path.closeSubpath()
+            }
+        } else {
+            // 只画后方箭头露出的部分，沿前方箭头的斜边留出细缝。
+            path.addLines([point(0, -0.39), point(0.33, 0.11), point(0.198, 0.11),
+                           point(0, -0.19), point(-0.198, 0.11), point(-0.33, 0.11)])
+            path.closeSubpath()
+            path.addLines([point(0, -0.11), point(0.33, 0.39), point(-0.33, 0.39)])
             path.closeSubpath()
         }
         return path
     }
 }
 
-// 编辑和使用时共用按钮外观，透明度只作用于背景。
+// 编辑和使用时共用按钮外观，调试时统一降低整个按钮的不透明度。
 struct KeyGlyph: View {
+    static var debug = false
+
     let pad: Pad
     var pressed = false
     var selected = false
@@ -37,20 +51,21 @@ struct KeyGlyph: View {
             .fill(Color.black.opacity(pressed ? min(1, pad.opacity + 0.25) : pad.opacity))
             .overlay(Circle().strokeBorder(.white.opacity(pressed ? 0.55 : 0.15), lineWidth: 1))
             .overlay {
-                if let wheel = pad.wheel, pad.label.isEmpty {
-                    HStack(spacing: pad.size * 0.05) {
-                        if !pad.keys.isEmpty {
-                            Text(verbatim: keyTitle(pad.keys))
-                                .font(.system(size: pad.size * 0.23))
-                                .lineLimit(1).minimumScaleFactor(0.2)
-                        }
-                        WheelGlyph()
+                if let mouse = pad.mouse, pad.label.isEmpty {
+                    if mouse.isScroll {
+                        WheelGlyph(repeats: pad.repeats)
                             .fill(style: FillStyle(eoFill: true))
                             .frame(width: pad.size * 0.32, height: pad.size * 0.64)
-                            .rotationEffect(.degrees(wheel == .up ? 0 : 180))
+                            .rotationEffect(.degrees(mouse == .up ? 0 : 180))
+                            .foregroundStyle(.white.opacity(0.92))
+                    } else {
+                        Image(mouse == .side5 ? "MouseSideUp" : "MouseSideDown")
+                            .renderingMode(.original)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(height: pad.size * 0.65)
+                            .accessibilityHidden(true)
                     }
-                    .frame(maxWidth: pad.size * 0.75)
-                    .foregroundStyle(.white.opacity(0.92))
                 } else {
                     Text(verbatim: title)
                         .font(.system(size: pad.size * 0.32, weight: .regular))
@@ -66,17 +81,70 @@ struct KeyGlyph: View {
                         .shadow(color: .blue, radius: 5)
                 }
             }
+            .compositingGroup()
+            .opacity(Self.debug ? 0.06 : 1)
             .contentShape(Circle())
             .accessibilityLabel(pad.mapping)
     }
 }
 
-// 使用模式下只有每个按钮占用的窗口接收点击，保留前台应用的键盘焦点。
+// 两种模式共用屏幕坐标计算位移，保留按下点与按钮中心的偏移。
+struct PadGesture {
+    let original: Pad
+    let start: CGPoint
+    let timestamp: TimeInterval
+    private(set) var dragging = false
+    private var moved = false
+
+    init(original: Pad, start: CGPoint, timestamp: TimeInterval) {
+        self.original = original
+        self.start = start
+        self.timestamp = timestamp
+    }
+
+    enum Result {
+        case pending, menu, move(Pad)
+    }
+
+    mutating func update(at point: CGPoint, time: TimeInterval, ended: Bool, area: CGSize) -> Result {
+        let dx = point.x - start.x
+        let dy = point.y - start.y
+        let displaced = hypot(dx, dy) >= 4
+        if displaced { moved = true }
+        guard time - timestamp >= 0.35 else {
+            return ended && !moved ? .menu : .pending
+        }
+        guard dragging || displaced else { return .pending }
+        dragging = true
+        var pad = original
+        let center = pad.center(in: area)
+        pad.move(to: CGPoint(x: center.x + dx, y: center.y - dy), in: area)
+        return .move(pad)
+    }
+}
+
+// 键盘按钮直接接收点击。鼠标操作按钮只显示图形，让系统鼠标事件命中所在位置的内容。
 final class KeyPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+    private(set) var pad: Pad
+    private let face: NSHostingView<KeyGlyph>
+    private let area: CGRect
+    private let slot: Int32
+    private static weak var active: KeyPanel?
+    private var releaseTimer: Timer?
+    private var pendingMouseUp: CGEvent?
+    private var gesture: PadGesture?
+    private static weak var repeating: KeyPanel?
+    private var repeatTask: Task<Void, Never>?
+    var onMove: ((Pad) -> Void)?
+    var onMenu: ((KeyPanel, CGPoint) -> Void)?
 
     init(pad: Pad, slot: Int, screen: NSRect) {
+        self.pad = pad
+        self.slot = Int32(slot)
+        area = screen
+        face = NSHostingView(rootView: KeyGlyph(pad: pad))
         let point = pad.center(in: screen.size)
         let frame = NSRect(x: screen.minX + point.x - pad.size / 2,
                            y: screen.maxY - point.y - pad.size / 2,
@@ -89,125 +157,280 @@ final class KeyPanel: NSPanel {
         level = .floating
         hidesOnDeactivate = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        let button = KeyFace(frame: NSRect(origin: .zero, size: frame.size))
-        button.slot = Int32(slot)
-        button.contentView = NSHostingView(rootView: KeyGlyph(pad: pad))
-        contentView = button
+        ignoresMouseEvents = pad.mouse != nil
+        if pad.mouse != nil {
+            contentView = face
+        } else {
+            let button = KeyFace(frame: NSRect(origin: .zero, size: frame.size))
+            face.frame = button.bounds
+            button.addSubview(face)
+            contentView = button
+        }
+    }
+
+    private func showPress(_ pressed: Bool) {
+        face.rootView = KeyGlyph(pad: pad, pressed: pressed, selected: gesture != nil)
+    }
+
+    fileprivate func beginLeftClick() {
+        Self.repeating?.endLeftClick()
+        guard gesture == nil, let target = NSWorkspace.shared.frontmostApplication,
+              target.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        let start = ContinuousClock.now
+        trigger()
+        guard pad.repeats else { return }
+
+        Self.repeating = self
+        let interval = Duration.milliseconds(pad.repeatIntervalMS)
+        let deadline = start + .seconds(10)
+        let pid = target.processIdentifier
+        repeatTask = Task { @MainActor [weak self] in
+            var next = start + interval
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(until: min(next, deadline), clock: .continuous)
+                } catch { return }
+                guard !Task.isCancelled, let self else { return }
+                // 远控可能丢失松开事件。移动不能延长本次按压的截止时间。
+                guard ContinuousClock.now < deadline, self.isVisible, self.isOnActiveSpace,
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                      NSBezierPath(ovalIn: self.frame).contains(NSEvent.mouseLocation) else {
+                    self.endLeftClick()
+                    return
+                }
+                self.trigger()
+                // 主线程繁忙时跳过错过的触发，不补发。
+                next = ContinuousClock.now + interval
+            }
+        }
+    }
+
+    private func trigger() {
+        // 快速连点时先松开上一组，避免把修饰键或侧键带到下一次。
+        Self.active?.endPress()
+        if let mouse = pad.mouse {
+            if mouse.isScroll {
+                guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
+                                          wheel1: mouse.rawValue, wheel2: 0, wheel3: 0) else { return }
+                showPress(true)
+                event.flags = []
+                event.post(tap: .cghidEventTap)
+                return
+            }
+            guard let location = CGEvent(source: nil)?.location,
+                  let down = sideEvent(mouse, type: .otherMouseDown, at: location),
+                  let up = sideEvent(mouse, type: .otherMouseUp, at: location) else { return }
+            pendingMouseUp = up
+            down.post(tap: .cghidEventTap)
+        } else {
+            pad.keys.withUnsafeBufferPointer { pressButton(slot, $0.baseAddress, Int32($0.count)) }
+        }
+        Self.active = self
+        let duration = Double.random(in: 0.018...0.024)
+        let timer = Timer(fire: Date(timeIntervalSinceNow: duration), interval: 0, repeats: false) { [weak self] _ in
+            self?.endPress()
+        }
+        releaseTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+        showPress(true)
+    }
+
+    private func sideEvent(_ action: MouseAction, type: CGEventType, at location: CGPoint) -> CGEvent? {
+        // CGMouseButton 只有左、右、中三个命名值，侧键通过事件的按钮编号指定。
+        guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: location,
+                                  mouseButton: .center) else { return nil }
+        event.setIntegerValueField(.mouseEventButtonNumber, value: Int64(action.rawValue))
+        event.setIntegerValueField(.mouseEventClickState, value: 1)
+        event.flags = []
+        return event
+    }
+
+    private func endPress() {
+        guard let timer = releaseTimer else { return }
+        timer.invalidate()
+        releaseTimer = nil
+        Self.active = nil
+        if let up = pendingMouseUp {
+            pendingMouseUp = nil
+            if let current = CGEvent(source: nil) {
+                up.location = current.location
+                up.timestamp = current.timestamp
+            }
+            up.post(tap: .cghidEventTap)
+        } else {
+            releaseSlot(slot)
+        }
+        showPress(false)
+    }
+
+    fileprivate func dragLeftClick(to point: CGPoint) {
+        if !NSBezierPath(ovalIn: frame).contains(point) { endLeftClick() }
+    }
+
+    // 停止后续触发，已经发出的键盘或侧键事件仍按原定时长自动松键。
+    fileprivate func endLeftClick() {
+        repeatTask?.cancel()
+        repeatTask = nil
+        if Self.repeating === self { Self.repeating = nil }
+        if pad.mouse?.isScroll == true && face.rootView.pressed { showPress(false) }
     }
 
     func cancelPress() {
-        (contentView as? KeyFace)?.endPress()
-    }
-}
-
-// 按下时确定滚动目标，按住期间只向同一进程的同一窗口发送滚轮事件。
-private struct ScrollTarget {
-    let pid: pid_t
-    let windowNumber: Int
-    let location: CGPoint
-
-    private var isVisible: Bool {
-        guard let screen = NSScreen.screens.first else { return false }
-        // Quartz 以主屏左上角为原点，AppKit 以左下角为原点。
-        let point = NSPoint(x: location.x, y: screen.frame.maxY - location.y)
-        return NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0) == windowNumber
+        endLeftClick()
+        endPress()
+        if let gesture, gesture.dragging { move(to: gesture.original) }
+        gesture = nil
+        if face.rootView.pressed || face.rootView.selected { showPress(false) }
     }
 
-    static func find(for pid: pid_t) -> ScrollTarget? {
-        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
-                                                      kCGNullWindowID) as? [[String: Any]] else { return nil }
-        for window in windows {
-            guard window[kCGWindowOwnerPID as String] as? pid_t == pid,
-                  window[kCGWindowLayer as String] as? Int == 0,
-                  window[kCGWindowAlpha as String] as? Double != 0,
-                  let number = window[kCGWindowNumber as String] as? Int,
-                  let bounds = window[kCGWindowBounds as String] as? [String: Any],
-                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
-                  frame.width > 1, frame.height > 1 else { continue }
-            for y: CGFloat in [0.5, 0.35, 0.65] {
-                for x: CGFloat in [0.5, 0.65, 0.35] {
-                    let point = CGPoint(x: frame.minX + frame.width * x, y: frame.minY + frame.height * y)
-                    let target = ScrollTarget(pid: pid, windowNumber: number, location: point)
-                    if target.isVisible { return target }
-                }
+    // 普通按键由窗口接收右键。鼠标操作窗口需要穿透，右键由 MouseInput 转交。
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .rightMouseDown, .rightMouseDragged, .rightMouseUp:
+            let point = convertPoint(toScreen: event.locationInWindow)
+            if event.type == .rightMouseDown {
+                guard NSBezierPath(ovalIn: frame).contains(point) else { return }
+                beginRightClick(at: point, time: event.timestamp)
+            } else {
+                updateRightClick(at: point, time: event.timestamp, ended: event.type == .rightMouseUp)
             }
-            // 当前窗口被遮挡时，不滚动同一应用的其他窗口。
-            return nil
+        default:
+            super.sendEvent(event)
         }
-        return nil
     }
 
-    var canRepeat: Bool {
-        NSWorkspace.shared.frontmostApplication?.processIdentifier == pid && isVisible
+    fileprivate func beginRightClick(at point: CGPoint, time: TimeInterval) {
+        Self.repeating?.endLeftClick()
+        cancelPress()
+        gesture = PadGesture(original: pad, start: point, timestamp: time)
+        showPress(false)
     }
 
-    func scroll(_ direction: Wheel, flags: CGEventFlags) {
-        guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
-                                  wheel1: direction.rawValue, wheel2: 0, wheel3: 0) else { return }
-        // 直接投递时显式标出接收窗口。落点仅用于应用内命中，不向全局 HID 写入坐标。
-        event.flags = flags
-        event.location = location
-        event.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(windowNumber))
-        event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(windowNumber))
-        event.postToPid(pid)
+    fileprivate func updateRightClick(at point: CGPoint, time: TimeInterval, ended: Bool) {
+        guard let result = gesture?.update(at: point, time: time, ended: ended, area: area.size) else { return }
+        if ended {
+            gesture = nil
+            showPress(false)
+        }
+        switch result {
+        case .menu:
+            // 先退出事件回调，再进入菜单的事件循环。
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isVisible else { return }
+                self.onMenu?(self, point)
+            }
+        case .move(let value):
+            move(to: value)
+            if ended { onMove?(pad) }
+        case .pending: break
+        }
+    }
+
+    private func move(to value: Pad) {
+        pad = value
+        let point = pad.center(in: area.size)
+        setFrameOrigin(CGPoint(x: area.minX + point.x - pad.size / 2,
+                               y: area.maxY - point.y - pad.size / 2))
     }
 }
 
-// 跟踪一次按压，在松开、切换应用或目标窗口被遮挡时停止滚动。
+// 键盘映射直接通过按键窗口接收左键手势。
 private final class KeyFace: NSView {
-    var slot: Int32 = 0
-    var contentView: NSHostingView<KeyGlyph>! {
-        didSet {
-            contentView.frame = bounds
-            addSubview(contentView)
-        }
-    }
-    private var pressed = false
-    private var repeatTimer: Timer?
-    private var pad: Pad { contentView.rootView.pad }
-
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
         NSBezierPath(ovalIn: frame).contains(point) ? self : nil
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard !pressed, let target = NSWorkspace.shared.frontmostApplication,
-              target.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
-        let pid = target.processIdentifier
-        let scrollTarget = pad.wheel == nil ? nil : ScrollTarget.find(for: pid)
-        if pad.wheel != nil && scrollTarget == nil {
-            NSLog("No visible scroll target for pid %d", pid)
-            return
-        }
-        pressed = true
-        contentView.rootView = KeyGlyph(pad: pad, pressed: true)
-        if !pad.keys.isEmpty {
-            pad.keys.withUnsafeBufferPointer { pressButton(slot, $0.baseAddress, Int32($0.count)) }
-        }
-        guard let direction = pad.wheel, let scrollTarget else { return }
-        let flags = eventFlags(pad.keys)
-        scrollTarget.scroll(direction, flags: flags)
-        let timer = Timer(fire: Date(timeIntervalSinceNow: 0.35), interval: 0.1, repeats: true) { [weak self] _ in
-            guard let self, self.pressed else { return }
-            guard NSEvent.pressedMouseButtons & 1 != 0, scrollTarget.canRepeat else {
-                self.endPress()
-                return
-            }
-            scrollTarget.scroll(direction, flags: flags)
-        }
-        repeatTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
+        (window as? KeyPanel)?.beginLeftClick()
     }
 
-    override func mouseUp(with event: NSEvent) { endPress() }
+    override func mouseDragged(with event: NSEvent) {
+        guard let panel = window as? KeyPanel else { return }
+        panel.dragLeftClick(to: panel.convertPoint(toScreen: event.locationInWindow))
+    }
 
-    func endPress() {
-        guard pressed else { return }
-        pressed = false
-        repeatTimer?.invalidate()
-        repeatTimer = nil
-        releaseSlot(slot)
-        contentView.rootView = KeyGlyph(pad: pad)
+    override func mouseUp(with event: NSEvent) {
+        (window as? KeyPanel)?.endLeftClick()
+    }
+}
+
+// 仅截获从鼠标操作按钮内开始的点击。匹配的拖动和松开也需要拦截，避免传给下方应用。
+final class MouseInput {
+    private let panels: [KeyPanel]
+    private var tap: CFMachPort?
+    private var left: KeyPanel?
+    private var right: KeyPanel?
+    var menuOpen = false
+
+    init?(panels: [KeyPanel]) {
+        self.panels = panels
+        let types: [CGEventType] = [.leftMouseDown, .leftMouseDragged, .leftMouseUp,
+                                    .rightMouseDown, .rightMouseDragged, .rightMouseUp]
+        let mask = types.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
+        guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
+            options: .defaultTap, eventsOfInterest: mask, callback: { _, type, event, context in
+                guard let context else { return Unmanaged.passUnretained(event) }
+                let input = Unmanaged<MouseInput>.fromOpaque(context).takeUnretainedValue()
+                return input.handle(type, event) ? nil : Unmanaged.passUnretained(event)
+            }, userInfo: Unmanaged.passUnretained(self).toOpaque()),
+            let source = CFMachPortCreateRunLoopSource(nil, tap, 0) else { return nil }
+        self.tap = tap
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+    }
+
+    deinit {
+        if let tap { CFMachPortInvalidate(tap) }
+    }
+
+    private func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            cancel()
+            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            return false
+        }
+        let point = event.unflippedLocation
+        let time = TimeInterval(event.timestamp) / 1_000_000_000
+        switch type {
+        case .leftMouseDown, .rightMouseDown:
+            guard !menuOpen else { return false }
+            let panel = panels.last {
+                $0.frame.contains(point) && $0.isVisible && $0.isOnActiveSpace &&
+                    $0.occlusionState.contains(.visible) && NSBezierPath(ovalIn: $0.frame).contains(point)
+            }
+            if type == .leftMouseDown {
+                left?.endLeftClick()
+                left = panel
+                panel?.beginLeftClick()
+            } else {
+                right?.cancelPress()
+                right = panel
+                panel?.beginRightClick(at: point, time: time)
+            }
+            return panel != nil
+        case .leftMouseDragged:
+            guard let left else { return false }
+            left.dragLeftClick(to: point)
+        case .leftMouseUp:
+            guard let left else { return false }
+            left.endLeftClick()
+            self.left = nil
+        case .rightMouseDragged, .rightMouseUp:
+            guard let right else { return false }
+            let ended = type == .rightMouseUp
+            if ended { self.right = nil }
+            right.updateRightClick(at: point, time: time, ended: ended)
+        default: return false
+        }
+        return true
+    }
+
+    func cancel() {
+        left?.endLeftClick()
+        right?.cancelPress()
+        left = nil
+        right = nil
     }
 }

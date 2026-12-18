@@ -1,58 +1,10 @@
 import SwiftUI
-import Carbon.HIToolbox
 
 private func postKey(_ key: UInt16, _ down: Bool, _ modifiers: UInt32) {
     guard let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down) else { return }
     let active = modifierCodes.indices.filter { modifiers & (1 << $0) != 0 }.map { modifierCodes[$0] }
     event.flags = eventFlags(active)
     event.post(tap: .cghidEventTap)
-}
-
-// 仅在使用模式注册快捷键，避免编辑时截获待录入的组合键。
-private final class Shortcuts {
-    private var registrations: [EventHotKeyRef] = []
-    private var handler: EventHandlerRef?
-
-    init() {
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
-            var key = EventHotKeyID()
-            let status = GetEventParameter(event, EventParamName(kEventParamDirectObject),
-                EventParamType(typeEventHotKeyID), nil, numericCast(MemoryLayout<EventHotKeyID>.size), nil, &key)
-            guard status == noErr, key.signature == 0x54444D43 else { return OSStatus(eventNotHandledErr) }
-            let action = key.id
-            DispatchQueue.main.async {
-                guard let host = NSApp.delegate as? AppDelegate else { return }
-                if action == 0 { host.toggleVisible() } else { host.openEditor() }
-            }
-            return noErr
-        }, 1, &spec, nil, &handler)
-    }
-
-    func clear() {
-        for ref in registrations { UnregisterEventHotKey(ref) }
-        registrations.removeAll()
-    }
-
-    func register(_ bindings: [[UInt16]]) -> [String] {
-        clear()
-        var failed: [String] = []
-        for (index, keys) in bindings.enumerated() {
-            guard let key = keys.last else { continue }
-            var flags: UInt32 = 0
-            let masks = [shiftKey, controlKey, optionKey, cmdKey]
-            for i in modifierCodes.indices where keys.contains(modifierCodes[i]) { flags |= UInt32(masks[i]) }
-            let id = EventHotKeyID(signature: 0x54444D43, id: UInt32(index))
-            var ref: EventHotKeyRef?
-            if handler != nil, RegisterEventHotKey(UInt32(key), flags, id, GetApplicationEventTarget(), 0, &ref) == noErr,
-               let ref {
-                registrations.append(ref)
-            } else {
-                failed.append(keyTitle(keys))
-            }
-        }
-        return failed
-    }
 }
 
 private final class EditorPanel: NSPanel {
@@ -65,11 +17,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var item: NSStatusItem!
     private var editor: EditorPanel?
     private var panels: [KeyPanel] = []
+    private var mouseInput: MouseInput?
     private var wasVisible = false
     private var monitor: Any?
     private var previousApp: NSRunningApplication?
-    private lazy var shortcuts = Shortcuts()
-    private var failedShortcuts: [String] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setKeySink(postKey)
@@ -89,7 +40,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if UserDefaults.standard.data(forKey: "layout") == nil {
             openEditor()
         } else {
-            failedShortcuts = shortcuts.register(layout.bindings)
             display()
         }
     }
@@ -101,21 +51,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             entry.target = self
             return entry
         }
-        if editor == nil {
+        if let editor {
+            if !editor.isVisible {
+                _ = add("返回编辑", #selector(openEditor))
+            }
+            _ = add("取消编辑", #selector(cancelEditor))
+        } else {
             _ = add(panels.isEmpty ? "显示按键" : "隐藏按键", #selector(toggleVisible))
             _ = add("编辑按键布局", #selector(openEditor))
-            for title in failedShortcuts {
-                menu.addItem(withTitle: "快捷键不可用  " + title, action: nil, keyEquivalent: "")
-            }
             menu.addItem(.separator())
             for (i, profile) in layout.profiles.enumerated() {
                 let entry = add(profile.name, #selector(selectProfile(_:)))
                 entry.tag = i
                 entry.state = layout.current == i ? .on : .off
             }
-        } else {
-            _ = add("返回编辑", #selector(openEditor))
-            _ = add("取消编辑", #selector(cancelEditor))
         }
         menu.addItem(.separator())
         if AXIsProcessTrusted() {
@@ -133,18 +82,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         display()
     }
 
-    @objc func openEditor() {
-        if let editor {
-            NSApp.activate(ignoringOtherApps: true)
+    private func showPadMenu(_ panel: KeyPanel, at point: CGPoint) {
+        let menu = NSMenu()
+        let pad = panel.pad
+        let title = pad.label.isEmpty ? pad.mapping : pad.label + " · " + pad.mapping
+        menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+        menu.addItem(.separator())
+        let item = menu.addItem(withTitle: "编辑按键…", action: #selector(editPad(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = pad.id
+        // 菜单可能盖住鼠标操作按钮，菜单打开期间不截获它的点击。
+        let input = mouseInput
+        input?.menuOpen = true
+        defer { input?.menuOpen = false }
+        menu.popUp(positioning: nil, at: point, in: nil)
+    }
+
+    @objc private func editPad(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID,
+              layout.profiles[layout.current].pads.contains(where: { $0.id == id }) else { return }
+        presentEditor(selecting: id)
+    }
+
+    @objc private func openEditor() { presentEditor(selecting: nil) }
+
+    private func presentEditor(selecting padID: UUID?) {
+        // 等菜单退出事件跟踪后再激活，避免菜单关闭时把焦点交还原应用。
+        RunLoop.main.perform(inModes: [.default]) { [weak self] in
+            guard let self else { return }
+            if self.editor == nil { self.createEditor(selecting: padID) }
+            guard let editor = self.editor else { return }
             editor.makeKeyAndOrderFront(nil)
-            return
+            NSApp.activate(ignoringOtherApps: true)
         }
+    }
+
+    private func createEditor(selecting padID: UUID?) {
         guard let screen = NSScreen.screens.first?.visibleFrame else { return }
         previousApp = NSWorkspace.shared.frontmostApplication
         wasVisible = !panels.isEmpty
         hidePanels()
-        shortcuts.clear()
         let draft = Draft(layout, area: screen.size)
+        draft.selection = padID
         let panel = EditorPanel(contentRect: screen, styleMask: [.borderless], backing: .buffered, defer: false)
         panel.backgroundColor = .clear
         panel.isOpaque = false
@@ -157,13 +136,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         })
         panel.setFrame(screen, display: true)
         editor = panel
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged, .scrollWheel]) {
+        let events: NSEvent.EventTypeMask = [.keyDown, .keyUp, .flagsChanged, .scrollWheel,
+                                             .otherMouseDown, .otherMouseUp]
+        monitor = NSEvent.addLocalMonitorForEvents(matching: events) {
             [weak panel] event in
             guard let panel, panel.isKeyWindow, event.window == nil || event.window === panel else { return event }
             return draft.handle(event) ? nil : event
         }
-        NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
     }
 
     @objc private func cancelEditor() { closeEditor(nil) }
@@ -177,7 +156,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             layout = saved
             layout.save()
         }
-        failedShortcuts = shortcuts.register(layout.bindings)
         if let previousApp, previousApp.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             previousApp.activate(options: [])
         } else {
@@ -187,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if saved != nil || wasVisible { display() }
     }
 
-    @objc func toggleVisible() {
+    @objc private func toggleVisible() {
         guard editor == nil else { return }
         if panels.isEmpty { display() } else { hidePanels() }
     }
@@ -202,17 +180,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func contextChanged(_ notification: Notification) { cancelInput() }
     @objc private func cancelInput() {
+        mouseInput?.cancel()
         panels.forEach { $0.cancelPress() }
         releaseAllKeys()
     }
     @objc private func quit() { NSApp.terminate(nil) }
     func applicationWillTerminate(_ notification: Notification) {
         cancelInput()
-        shortcuts.clear()
     }
 
     private func hidePanels() {
         cancelInput()
+        mouseInput = nil
         panels.forEach { $0.orderOut(nil) }
         panels.removeAll()
     }
@@ -230,11 +209,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         guard let screen = NSScreen.screens.first?.visibleFrame else { return }
-        for (index, pad) in layout.profiles[layout.current].pads.enumerated() {
+        panels = layout.profiles[layout.current].pads.enumerated().map { index, pad in
             let panel = KeyPanel(pad: pad, slot: index, screen: screen)
-            panels.append(panel)
-            panel.orderFrontRegardless()
+            panel.onMenu = { [weak self] panel, point in self?.showPadMenu(panel, at: point) }
+            panel.onMove = { [weak self] pad in
+                guard let self else { return }
+                let profile = self.layout.current
+                guard let index = self.layout.profiles[profile].pads.firstIndex(where: { $0.id == pad.id }) else { return }
+                self.layout.profiles[profile].pads[index] = pad
+                self.layout.save()
+            }
+            return panel
         }
+        let mousePanels = panels.filter { $0.pad.mouse != nil }
+        if !mousePanels.isEmpty {
+            mouseInput = MouseInput(panels: mousePanels)
+            if mouseInput == nil {
+                panels.removeAll { $0.pad.mouse != nil }
+                let alert = NSAlert()
+                alert.messageText = "无法接收鼠标操作按钮的点击"
+                alert.informativeText = "请检查键屿的辅助功能权限，重新显示按键。"
+                alert.runModal()
+            }
+        }
+        panels.forEach { $0.orderFrontRegardless() }
     }
 }
 

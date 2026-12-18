@@ -1,13 +1,14 @@
 import SwiftUI
 
 enum Recording: Equatable {
-    case single, chord, shortcut(Int)
+    case single, chord
+
+    var prompt: String { self == .single ? "请按键盘按键、侧上或侧下" : "等待键盘输入…" }
 
     var title: String {
         switch self {
         case .single: return "按下一个键"
-        case .chord: return "同时按下组合键"
-        case .shortcut: return "按下修饰键和一个普通键"
+        case .chord: return "同时按下 2～3 个键"
         }
     }
 }
@@ -19,9 +20,9 @@ final class Draft: ObservableObject {
     @Published var recording: Recording?
     @Published var captured: [UInt16] = []
     @Published var message = ""
-    @Published var showShortcuts = false
     var area: CGSize
     private var adding = false
+    private var pressedSide: MouseAction?
 
     init(_ layout: Layout, area: CGSize) {
         self.layout = layout
@@ -43,7 +44,6 @@ final class Draft: ObservableObject {
     func deselect() {
         NSApp.keyWindow?.makeFirstResponder(nil)
         selection = nil
-        showShortcuts = false
     }
 
     func selectProfile(_ index: Int) {
@@ -70,7 +70,6 @@ final class Draft: ObservableObject {
     func insert(_ value: Pad) {
         deselect()
         var pad = value
-        pad.id = UUID()
         let origin = pad.center(in: area)
         // 在目标位置附近查找空位，避免连续添加时按钮完全重叠。
         let step = pad.size + 10
@@ -103,6 +102,7 @@ final class Draft: ObservableObject {
     func record(_ mode: Recording, new: Bool = false) {
         NSApp.keyWindow?.makeFirstResponder(nil)
         adding = new
+        pressedSide = nil
         message = ""
         captured = []
         recording = mode
@@ -128,21 +128,33 @@ final class Draft: ObservableObject {
             if event.keyCode == 53 { deselect(); return true }
             return false
         }
+        if event.type == .otherMouseDown || event.type == .otherMouseUp {
+            guard mode == .single, let mouse = MouseAction(rawValue: Int32(event.buttonNumber)),
+                  !mouse.isScroll else { return false }
+            if event.type == .otherMouseDown {
+                pressedSide = mouse
+            } else if pressedSide == mouse {
+                pressedSide = nil
+                applyMapping(keys: [], mouse: mouse)
+            }
+            return true
+        }
         let flags = modifierFlags.indices.filter { event.modifierFlags.contains(modifierFlags[$0]) }
             .map { modifierCodes[$0] }
         if event.type == .keyDown {
             guard !event.isARepeat else { return true }
+            if mode == .chord && captured.count == 3 { return true }
             guard keyNames[event.keyCode] != nil else {
                 message = "暂不支持此键，请重新按键"
                 captured = []
                 return true
             }
-            for code in flags + [event.keyCode] where !captured.contains(code) { captured.append(code) }
+            capture(flags + [event.keyCode], mode: mode)
         } else if event.type == .flagsChanged {
             if flags.isEmpty && !captured.isEmpty {
                 finish(mode)
             } else {
-                for code in flags where !captured.contains(code) { captured.append(code) }
+                capture(flags, mode: mode)
             }
         } else if event.type == .keyUp && captured.contains(event.keyCode) {
             finish(mode)
@@ -150,45 +162,94 @@ final class Draft: ObservableObject {
         return true
     }
 
+    private func capture(_ codes: [UInt16], mode: Recording) {
+        var keys = captured
+        for code in codes where !keys.contains(code) {
+            if mode == .chord && keys.count == 3 { break }
+            keys.append(code)
+        }
+        if !keys.isEmpty { message = "" }
+        captured = keys
+    }
+
     private func finish(_ mode: Recording) {
         let modifiers = modifierCodes.filter { captured.contains($0) }
         let ordinary = captured.filter { !modifierCodes.contains($0) }
         let keys = modifiers + ordinary
         defer { captured = [] }
-        switch mode {
-        case .shortcut(let index):
-            guard !modifiers.isEmpty, ordinary.count == 1 else {
-                message = "需要至少一个修饰键和一个普通键"
-                return
-            }
-            var bindings = layout.bindings
-            guard bindings[1 - index] != keys else {
-                message = "两个快捷键不能相同"
-                return
-            }
-            bindings[index] = keys
-            layout.shortcuts = bindings
-        case .single, .chord:
-            guard (mode == .single ? keys.count == 1 : keys.count >= 2) else {
-                message = mode == .single ? "请只按一个键" : "请同时按下两个或更多键"
-                return
-            }
-            if adding {
-                insert(Pad(keys: keys))
-            } else if var pad = selected {
-                pad.keys = keys
-                pad.wheel = nil
-                update(pad)
-            }
+        guard (mode == .single ? keys.count == 1 : (2...3).contains(keys.count)) else {
+            message = mode == .single ? "请只按一个键" : "请同时按下 2～3 个键"
+            return
+        }
+        applyMapping(keys: keys, mouse: nil)
+    }
+
+    private func applyMapping(keys: [UInt16], mouse: MouseAction?) {
+        if adding {
+            insert(Pad(keys: keys, mouse: mouse))
+        } else if var pad = selected {
+            pad.keys = keys
+            pad.mouse = mouse
+            update(pad)
         }
         recording = nil
     }
 }
 
 @ViewBuilder
-private func wheelOptions(_ select: @escaping (Wheel) -> Void) -> some View {
-    Button { select(.up) } label: { Label(Wheel.up.title, systemImage: "chevron.up.2") }
-    Button { select(.down) } label: { Label(Wheel.down.title, systemImage: "chevron.down.2") }
+private func mouseOptions(_ select: @escaping (MouseAction) -> Void) -> some View {
+    Button { select(.up) } label: { Label(MouseAction.up.title, systemImage: "chevron.up.2") }
+    Button { select(.down) } label: { Label(MouseAction.down.title, systemImage: "chevron.down.2") }
+    Divider()
+    Button(MouseAction.side5.title) { select(.side5) }
+    Button(MouseAction.side4.title) { select(.side4) }
+}
+
+// 编辑画布上左右键共用同一个手势，松开时才决定是否显示属性菜单。
+private struct EditorInput: NSViewRepresentable {
+    let draft: Draft
+    let pad: Pad
+
+    func makeNSView(context: Context) -> MouseView { MouseView() }
+
+    func updateNSView(_ view: MouseView, context: Context) {
+        view.input = self
+    }
+
+    final class MouseView: NSView {
+        var input: EditorInput!
+        private var gesture: PadGesture?
+        private var button = 0
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            NSBezierPath(ovalIn: frame).contains(point) ? self : nil
+        }
+
+        override func mouseDown(with event: NSEvent) { begin(event) }
+        override func rightMouseDown(with event: NSEvent) { begin(event) }
+        override func mouseDragged(with event: NSEvent) { update(event, ended: false) }
+        override func rightMouseDragged(with event: NSEvent) { update(event, ended: false) }
+        override func mouseUp(with event: NSEvent) { update(event, ended: true) }
+        override func rightMouseUp(with event: NSEvent) { update(event, ended: true) }
+
+        private func begin(_ event: NSEvent) {
+            button = event.buttonNumber
+            input.draft.deselect()
+            gesture = PadGesture(original: input.pad, start: event.locationInWindow, timestamp: event.timestamp)
+        }
+
+        private func update(_ event: NSEvent, ended: Bool) {
+            guard event.buttonNumber == button,
+                  let result = gesture?.update(at: event.locationInWindow, time: event.timestamp,
+                                               ended: ended, area: input.draft.area) else { return }
+            if ended { gesture = nil }
+            switch result {
+            case .menu: input.draft.selection = input.pad.id
+            case .move(let pad): input.draft.update(pad)
+            case .pending: break
+            }
+        }
+    }
 }
 
 // 画布和运行时窗口使用相同的可见屏幕区域。
@@ -196,7 +257,6 @@ struct Editor: View {
     @ObservedObject var draft: Draft
     let close: (Bool) -> Void
     @State private var collapsed = false
-    @State private var moving: Pad?
     @State private var confirmingDelete = false
     @State private var renaming = false
     @State private var name = ""
@@ -207,10 +267,10 @@ struct Editor: View {
                 Color.black.opacity(0.14).onTapGesture { draft.deselect() }
                 ForEach(draft.profile.pads) { pad in
                     KeyGlyph(pad: pad, selected: draft.selection == pad.id)
-                        .gesture(drag(pad))
+                        .overlay { EditorInput(draft: draft, pad: pad) }
                         .position(pad.center(in: proxy.size))
                 }
-                if let pad = draft.selected, moving == nil {
+                if let pad = draft.selected {
                     Inspector(draft: draft, pad: pad)
                         .id(pad.id)
                         .position(inspectorPoint(pad, proxy.size))
@@ -223,20 +283,27 @@ struct Editor: View {
                             .background(.black.opacity(0.68), in: Capsule())
                     }.buttonStyle(.plain).padding(.top, 5)
                 }
-                if draft.showShortcuts && draft.recording == nil {
-                    modal { shortcuts }
-                }
                 if let mode = draft.recording {
                     modal {
-                        Text(mode.title).font(.title2)
-                        Text(draft.captured.isEmpty ? "等待键盘输入…" : keyTitle(draft.captured))
-                            .font(.title3.monospaced()).foregroundStyle(.secondary)
-                        Text(draft.message.isEmpty ? "松开按键后自动确认" : draft.message)
-                        Button("取消录入") { draft.recording = nil }
+                        VStack(spacing: 18) {
+                            Text(mode.title).font(.title2)
+                            Text(draft.captured.isEmpty ? mode.prompt : keyTitle(draft.captured))
+                                .font(.title3.monospaced()).foregroundStyle(.secondary)
+                            Text(draft.message.isEmpty ? "松开按键后自动确认" : draft.message)
+                            Button { draft.recording = nil } label: {
+                                Text("取消录入")
+                                    .font(.headline)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                        }
+                        .padding(.top, 26)
+                        .padding([.horizontal, .bottom], 12)
+                        .frame(width: 344)
                     }
                 }
             }
-            .coordinateSpace(name: "desktop")
             .onChange(of: proxy.size) { draft.area = $0 }
         }
         .preferredColorScheme(.dark)
@@ -254,29 +321,13 @@ struct Editor: View {
         }
     }
 
-    private func drag(_ pad: Pad) -> some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .named("desktop"))
-            .onChanged { value in
-                if moving == nil {
-                    draft.deselect()
-                    draft.selection = pad.id
-                    moving = pad
-                }
-                guard var original = moving else { return }
-                let start = original.center(in: draft.area)
-                original.move(to: CGPoint(x: start.x + value.translation.width,
-                                          y: start.y + value.translation.height), in: draft.area)
-                draft.update(original)
-            }
-            .onEnded { _ in moving = nil }
-    }
-
     private func inspectorPoint(_ pad: Pad, _ size: CGSize) -> CGPoint {
         let p = pad.center(in: size)
         let offset = pad.size / 2 + 165
         let x = p.x > size.width / 2 ? p.x - offset : p.x + offset
+        let margin: CGFloat = pad.repeats ? 192 : 174
         return CGPoint(x: min(size.width - 155, max(155, x)),
-                       y: min(size.height - 174, max(collapsed ? 174 : 242, p.y)))
+                       y: min(size.height - margin, max(margin + (collapsed ? 0 : 68), p.y)))
     }
 
     private var toolbar: some View {
@@ -296,12 +347,9 @@ struct Editor: View {
             Spacer(minLength: 0)
             Button("＋ 单个按键") { draft.record(.single, new: true) }
             Button("＋ 组合键") { draft.record(.chord, new: true) }
-            Menu("＋ 滚轮") {
-                wheelOptions { draft.insert(Pad(keys: [], wheel: $0)) }
+            Menu("＋ 鼠标操作") {
+                mouseOptions { draft.insert(Pad(keys: [], mouse: $0)) }
             }.fixedSize()
-            Button { draft.deselect(); draft.showShortcuts = true } label: {
-                Image(systemName: "keyboard")
-            }.help("全局快捷键")
             Divider().frame(height: 24)
             Button("清空") { draft.deselect(); draft.profile.pads = [] }
             Button("取消") { close(false) }
@@ -319,28 +367,10 @@ struct Editor: View {
     private func modal<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         ZStack {
             Color.black.opacity(0.44).onTapGesture {}
-            VStack(spacing: 18, content: content).padding(26).frame(minWidth: 344)
+            content()
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
                 .shadow(radius: 16)
         }
-    }
-
-    private var shortcuts: some View {
-        VStack(spacing: 16) {
-            Text("全局快捷键").font(.title2)
-            ForEach(0..<2) { i in
-                HStack {
-                    Text(i == 0 ? "显示或隐藏按键" : "编辑按键布局")
-                    Spacer()
-                    Button(keyTitle(draft.layout.bindings[i])) { draft.record(.shortcut(i)) }
-                }
-            }
-            HStack {
-                Button("恢复默认") { draft.layout.shortcuts = nil }
-                Spacer()
-                Button("完成") { draft.showShortcuts = false }.buttonStyle(.borderedProminent)
-            }
-        }.frame(width: 300)
     }
 }
 
@@ -366,28 +396,29 @@ private struct Inspector: View {
                     Button("单个按键") { draft.record(.single) }
                     Button("组合键") { draft.record(.chord) }
                     Divider()
-                    wheelOptions(setWheel)
+                    Menu("鼠标操作") { mouseOptions(setMouse) }
                 }.fixedSize()
             }
-            TextField(pad.wheel == nil ? "按钮文字，留空显示映射" : "按钮文字，留空显示滚轮图标", text: binding(\.label))
+            TextField(pad.mouse == nil ? "按钮文字，留空显示映射" : "按钮文字，留空显示图标", text: binding(\.label))
                 .textFieldStyle(.roundedBorder)
-            if pad.wheel != nil {
+            Picker("触发方式", selection: binding(\.repeats)) {
+                Text("单击").tag(false)
+                Text("长按连发").tag(true)
+            }.pickerStyle(.segmented)
+            if pad.repeats {
                 HStack {
-                    Text("修饰键")
-                    ForEach(modifierCodes, id: \.self) { key in
-                        Toggle(keyNames[key] ?? "", isOn: Binding(
-                            get: { pad.keys.contains(key) },
-                            set: { enabled in
-                                var value = pad
-                                value.keys = modifierCodes.filter { $0 == key ? enabled : pad.keys.contains($0) }
-                                draft.update(value)
-                            }
-                        )).toggleStyle(.button)
-                    }
+                    Text("间隔")
+                    let interval = binding(\.repeatIntervalMS)
+                    Slider(value: Binding(get: { Double(interval.wrappedValue) },
+                                          set: { interval.wrappedValue = Int($0.rounded()) }),
+                           in: Double(Pad.repeatRange.lowerBound)...Double(Pad.repeatRange.upperBound), step: 50)
+                    Text("\(pad.repeatIntervalMS) ms").monospacedDigit().frame(width: 64, alignment: .trailing)
                 }
-                Text("单击一格，按住连续滚动").foregroundStyle(.secondary)
+                Text("按下立即触发，移出即停，最长 10 秒")
+                    .font(.callout).foregroundStyle(.secondary)
             } else {
-                Text("按住发送，松开释放").foregroundStyle(.secondary)
+                Text(pad.mouse?.isScroll == true ? "左键按下滚动一格，按住不连滚" : "左键按下触发一次，自动松键")
+                    .foregroundStyle(.secondary)
             }
             HStack {
                 Text("直径")
@@ -405,7 +436,6 @@ private struct Inspector: View {
             }
             Divider()
             HStack {
-                Button("复制") { draft.insert(pad) }
                 Button("删除", role: .destructive) { draft.deleteSelected() }
                 Spacer()
                 Button("完成") { draft.deselect() }.buttonStyle(.borderedProminent)
@@ -417,10 +447,10 @@ private struct Inspector: View {
         .shadow(color: .black.opacity(0.3), radius: 14, y: 4)
     }
 
-    private func setWheel(_ wheel: Wheel) {
+    private func setMouse(_ mouse: MouseAction) {
         var value = pad
-        value.wheel = wheel
-        value.keys = modifierCodes.filter { pad.keys.contains($0) }
+        value.mouse = mouse
+        value.keys = []
         draft.update(value)
     }
 }
