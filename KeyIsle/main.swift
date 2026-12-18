@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var item: NSStatusItem!
     private var editor: EditorPanel?
     private var panels: [KeyPanel] = []
+    private var visibilityButton: KeyPanel?
     private var mouseInput: MouseInput?
     private var wasVisible = false
     private var monitor: Any?
@@ -37,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         NotificationCenter.default.addObserver(self, selector: #selector(screenChanged(_:)),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        installVisibilityButton()
         if UserDefaults.standard.data(forKey: "layout") == nil {
             openEditor()
         } else {
@@ -52,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return entry
         }
         if let editor {
-            if !editor.isVisible {
+            if !editor.isVisible || !NSApp.isActive {
                 _ = add("返回编辑", #selector(openEditor))
             }
             _ = add("取消编辑", #selector(cancelEditor))
@@ -114,6 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let editor = self.editor else { return }
             editor.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
+            self.updateVisibilityIcon()
         }
     }
 
@@ -162,15 +165,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.deactivate()
         }
         previousApp = nil
-        if saved != nil || wasVisible { display() }
+        if saved != nil || wasVisible { display() } else { updateVisibilityIcon() }
     }
 
+    // 开关位置独立于布局，切换方案和取消编辑都不影响它。
+    private func installVisibilityButton() {
+        guard let screen = NSScreen.screens.first?.visibleFrame else { return }
+        visibilityButton?.orderOut(nil)
+        let positionKey = "visibilityButtonPosition"
+        var pad = Pad(keys: [], size: 64)
+        if let position = UserDefaults.standard.dictionary(forKey: positionKey) as? [String: Double],
+           let x = position["x"], let y = position["y"] {
+            pad.x = x
+            pad.y = y
+        } else {
+            pad.move(to: CGPoint(x: screen.width - 16 - pad.size / 2, y: screen.height / 2), in: screen.size)
+        }
+        let button = KeyPanel(pad: pad, slot: -1, screen: screen) { [weak self] in
+            self?.toggleVisible()
+        }
+        button.onMove = { pad in
+            UserDefaults.standard.set(["x": pad.x, "y": pad.y], forKey: positionKey)
+        }
+        visibilityButton = button
+        updateVisibilityIcon()
+        button.orderFrontRegardless()
+    }
+
+    private func updateVisibilityIcon() {
+        let visible = editor.map { $0.isVisible && NSApp.isActive } ?? !panels.isEmpty
+        visibilityButton?.updateVisibilityIcon(keysVisible: visible)
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) { updateVisibilityIcon() }
+    func applicationDidResignActive(_ notification: Notification) { updateVisibilityIcon() }
+
     @objc private func toggleVisible() {
-        guard editor == nil else { return }
-        if panels.isEmpty { display() } else { hidePanels() }
+        if let editor {
+            if editor.isVisible && NSApp.isActive {
+                editor.orderOut(nil)
+                previousApp?.activate(options: [])
+                updateVisibilityIcon()
+            } else {
+                openEditor()
+            }
+        } else if panels.isEmpty {
+            display()
+        } else {
+            hidePanels()
+        }
     }
 
     @objc private func screenChanged(_ notification: Notification) {
+        installVisibilityButton()
         if let editor, let screen = NSScreen.screens.first?.visibleFrame {
             editor.setFrame(screen, display: true)
         } else if !panels.isEmpty {
@@ -180,6 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func contextChanged(_ notification: Notification) { cancelInput() }
     @objc private func cancelInput() {
+        visibilityButton?.cancelPress()
         mouseInput?.cancel()
         panels.forEach { $0.cancelPress() }
         releaseAllKeys()
@@ -194,6 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mouseInput = nil
         panels.forEach { $0.orderOut(nil) }
         panels.removeAll()
+        updateVisibilityIcon()
     }
 
     @objc private func requestAccess() {
@@ -223,7 +272,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let mousePanels = panels.filter { $0.pad.mouse != nil }
         if !mousePanels.isEmpty {
-            mouseInput = MouseInput(panels: mousePanels)
+            mouseInput = MouseInput(panels: mousePanels, visibilityButton: visibilityButton)
             if mouseInput == nil {
                 panels.removeAll { $0.pad.mouse != nil }
                 let alert = NSAlert()
@@ -233,6 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         panels.forEach { $0.orderFrontRegardless() }
+        updateVisibilityIcon()
     }
 }
 

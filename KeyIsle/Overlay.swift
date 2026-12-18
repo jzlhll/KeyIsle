@@ -37,13 +37,14 @@ private struct WheelGlyph: Shape {
     }
 }
 
-// 编辑和使用时共用按钮外观，调试时统一降低整个按钮的不透明度。
+// 常驻开关固定为 30% 不透明度，调试开关仅影响映射按钮。
 struct KeyGlyph: View {
     static var debug = false
 
     let pad: Pad
     var pressed = false
     var selected = false
+    var keysVisible: Bool?
 
     var body: some View {
         let title = pad.label.isEmpty ? pad.mapping : pad.label
@@ -51,7 +52,11 @@ struct KeyGlyph: View {
             .fill(Color.black.opacity(pressed ? min(1, pad.opacity + 0.25) : pad.opacity))
             .overlay(Circle().strokeBorder(.white.opacity(pressed ? 0.55 : 0.15), lineWidth: 1))
             .overlay {
-                if let mouse = pad.mouse, pad.label.isEmpty {
+                if let keysVisible {
+                    Image(systemName: keysVisible ? "eye.slash" : "eye")
+                        .font(.system(size: pad.size * 0.42, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.92))
+                } else if let mouse = pad.mouse, pad.label.isEmpty {
                     if mouse.isScroll {
                         WheelGlyph(repeats: pad.repeats)
                             .fill(style: FillStyle(eoFill: true))
@@ -82,9 +87,9 @@ struct KeyGlyph: View {
                 }
             }
             .compositingGroup()
-            .opacity(Self.debug ? 0.06 : 1)
+            .opacity(keysVisible != nil ? 0.30 : (Self.debug ? 0.06 : 1))
             .contentShape(Circle())
-            .accessibilityLabel(pad.mapping)
+            .accessibilityLabel(keysVisible.map { $0 ? "隐藏按键" : "显示按键" } ?? pad.mapping)
     }
 }
 
@@ -131,6 +136,7 @@ final class KeyPanel: NSPanel {
     private let face: NSHostingView<KeyGlyph>
     private let area: CGRect
     private let slot: Int32
+    private let onToggle: (() -> Void)?
     private static weak var active: KeyPanel?
     private var releaseTimer: Timer?
     private var pendingMouseUp: CGEvent?
@@ -140,7 +146,8 @@ final class KeyPanel: NSPanel {
     var onMove: ((Pad) -> Void)?
     var onMenu: ((KeyPanel, CGPoint) -> Void)?
 
-    init(pad: Pad, slot: Int, screen: NSRect) {
+    init(pad: Pad, slot: Int, screen: NSRect, onToggle: (() -> Void)? = nil) {
+        self.onToggle = onToggle
         self.pad = pad
         self.slot = Int32(slot)
         area = screen
@@ -154,7 +161,7 @@ final class KeyPanel: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
-        level = .floating
+        level = onToggle == nil ? .floating : NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
         hidesOnDeactivate = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         ignoresMouseEvents = pad.mouse != nil
@@ -168,13 +175,26 @@ final class KeyPanel: NSPanel {
         }
     }
 
+    func updateVisibilityIcon(keysVisible: Bool) {
+        face.rootView.keysVisible = keysVisible
+        contentView?.setAccessibilityElement(true)
+        contentView?.setAccessibilityRole(.button)
+        contentView?.setAccessibilityLabel(keysVisible ? "隐藏按键" : "显示按键")
+    }
+
     private func showPress(_ pressed: Bool) {
-        face.rootView = KeyGlyph(pad: pad, pressed: pressed, selected: gesture != nil)
+        face.rootView = KeyGlyph(pad: pad, pressed: pressed, selected: gesture != nil,
+                                 keysVisible: face.rootView.keysVisible)
     }
 
     fileprivate func beginLeftClick() {
         Self.repeating?.endLeftClick()
-        guard gesture == nil, let target = NSWorkspace.shared.frontmostApplication,
+        guard gesture == nil else { return }
+        if let onToggle {
+            onToggle()
+            return
+        }
+        guard let target = NSWorkspace.shared.frontmostApplication,
               target.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
         let start = ContinuousClock.now
         trigger()
@@ -342,6 +362,12 @@ private final class KeyFace: NSView {
         NSBezierPath(ovalIn: frame).contains(point) ? self : nil
     }
 
+    override func accessibilityPerformPress() -> Bool {
+        guard let panel = window as? KeyPanel, accessibilityRole() == .button else { return false }
+        panel.beginLeftClick()
+        return true
+    }
+
     override func mouseDown(with event: NSEvent) {
         (window as? KeyPanel)?.beginLeftClick()
     }
@@ -359,12 +385,14 @@ private final class KeyFace: NSView {
 // 仅截获从鼠标操作按钮内开始的点击。匹配的拖动和松开也需要拦截，避免传给下方应用。
 final class MouseInput {
     private let panels: [KeyPanel]
+    private weak var visibilityButton: KeyPanel?
     private var tap: CFMachPort?
     private var left: KeyPanel?
     private var right: KeyPanel?
     var menuOpen = false
 
-    init?(panels: [KeyPanel]) {
+    init?(panels: [KeyPanel], visibilityButton: KeyPanel?) {
+        self.visibilityButton = visibilityButton
         self.panels = panels
         let types: [CGEventType] = [.leftMouseDown, .leftMouseDragged, .leftMouseUp,
                                     .rightMouseDown, .rightMouseDragged, .rightMouseUp]
@@ -396,6 +424,9 @@ final class MouseInput {
         switch type {
         case .leftMouseDown, .rightMouseDown:
             guard !menuOpen else { return false }
+            // 常驻开关层级更高，重叠时将整个手势留给开关。
+            if let button = visibilityButton, button.isVisible, button.isOnActiveSpace,
+               NSBezierPath(ovalIn: button.frame).contains(point) { return false }
             let panel = panels.last {
                 $0.frame.contains(point) && $0.isVisible && $0.isOnActiveSpace &&
                     $0.occlusionState.contains(.visible) && NSBezierPath(ovalIn: $0.frame).contains(point)

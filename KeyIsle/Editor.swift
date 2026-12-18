@@ -258,6 +258,7 @@ struct Editor: View {
     let close: (Bool) -> Void
     @State private var collapsed = false
     @State private var confirmingDelete = false
+    @State private var confirmingClear = false
     @State private var renaming = false
     @State private var name = ""
 
@@ -315,6 +316,15 @@ struct Editor: View {
                 if !clean.isEmpty { draft.profile.name = clean }
             }
         }
+        .alert("清空当前方案的全部按键？", isPresented: $confirmingClear) {
+            Button("取消", role: .cancel) {}.keyboardShortcut(.defaultAction)
+            Button("确认清空", role: .destructive) {
+                draft.deselect()
+                draft.profile.pads.removeAll()
+            }
+        } message: {
+            Text("将移除「\(draft.profile.name)」中的 \(draft.profile.pads.count) 个按键。其他方案不受影响。")
+        }
         .alert("删除当前方案？", isPresented: $confirmingDelete) {
             Button("取消", role: .cancel) {}
             Button("删除", role: .destructive) { draft.deleteProfile() }
@@ -351,7 +361,8 @@ struct Editor: View {
                 mouseOptions { draft.insert(Pad(keys: [], mouse: $0)) }
             }.fixedSize()
             Divider().frame(height: 24)
-            Button("清空") { draft.deselect(); draft.profile.pads = [] }
+            Button("清空") { confirmingClear = true }
+                .disabled(draft.profile.pads.isEmpty)
             Button("取消") { close(false) }
             Button("保存") { close(true) }.buttonStyle(.borderedProminent).tint(.blue)
         }
