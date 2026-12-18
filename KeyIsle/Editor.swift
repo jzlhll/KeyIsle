@@ -30,8 +30,8 @@ final class Draft: ObservableObject {
     }
 
     var profile: Profile {
-        get { layout.profiles[layout.current] }
-        set { layout.profiles[layout.current] = newValue }
+        get { layout.activeProfile }
+        set { layout.activeProfile = newValue }
     }
 
     var selected: Pad? { profile.pads.first { $0.id == selection } }
@@ -59,7 +59,7 @@ final class Draft: ObservableObject {
     }
 
     func deleteProfile() {
-        guard layout.profiles.count > 1 else { return }
+        guard layout.isCustom else { return }
         deselect()
         var next = layout
         next.profiles.remove(at: next.current)
@@ -130,7 +130,7 @@ final class Draft: ObservableObject {
         }
         if event.type == .otherMouseDown || event.type == .otherMouseUp {
             guard mode == .single, let mouse = MouseAction(rawValue: Int32(event.buttonNumber)),
-                  !mouse.isScroll else { return false }
+                  mouse == .side4 || mouse == .side5 else { return false }
             if event.type == .otherMouseDown {
                 pressedSide = mouse
             } else if pressedSide == mouse {
@@ -203,6 +203,9 @@ private func mouseOptions(_ select: @escaping (MouseAction) -> Void) -> some Vie
     Divider()
     Button(MouseAction.side5.title) { select(.side5) }
     Button(MouseAction.side4.title) { select(.side4) }
+    Divider()
+    Button { select(.left) } label: { Label(MouseAction.left.title, systemImage: "arrow.up.left") }
+    Button { select(.right) } label: { Label(MouseAction.right.title, systemImage: "arrow.up.right") }
 }
 
 // 编辑画布上左右键共用同一个手势，松开时才决定是否显示属性菜单。
@@ -244,7 +247,7 @@ private struct EditorInput: NSViewRepresentable {
                                                ended: ended, area: input.draft.area) else { return }
             if ended { gesture = nil }
             switch result {
-            case .menu: input.draft.selection = input.pad.id
+            case .tap: input.draft.selection = input.pad.id
             case .move(let pad): input.draft.update(pad)
             case .pending: break
             }
@@ -268,7 +271,9 @@ struct Editor: View {
                 Color.black.opacity(0.14).onTapGesture { draft.deselect() }
                 ForEach(draft.profile.pads) { pad in
                     KeyGlyph(pad: pad, selected: draft.selection == pad.id)
-                        .overlay { EditorInput(draft: draft, pad: pad) }
+                        .overlay {
+                            if !draft.layout.isPreset { EditorInput(draft: draft, pad: pad) }
+                        }
                         .position(pad.center(in: proxy.size))
                 }
                 if let pad = draft.selected {
@@ -343,26 +348,33 @@ struct Editor: View {
     private var toolbar: some View {
         HStack(spacing: 10) {
             Menu {
-                ForEach(Array(draft.layout.profiles.enumerated()), id: \.element.id) { index, profile in
+                ForEach(Array(draft.layout.allProfiles.enumerated()), id: \.element.id) { index, profile in
                     Button((index == draft.layout.current ? "✓  " : "") + profile.name) { draft.selectProfile(index) }
                 }
                 Divider()
                 Button("新建方案") { draft.newProfile(copy: false) }
                 Button("复制当前方案") { draft.newProfile(copy: true) }
-                Button("重命名") { rename() }
-                Button("删除方案") { confirmingDelete = true }.disabled(draft.layout.profiles.count < 2)
+                Button("重命名") { rename() }.disabled(!draft.layout.isCustom)
+                Button("删除方案") { confirmingDelete = true }.disabled(!draft.layout.isCustom)
             } label: { Text(draft.profile.name).lineLimit(1) }
             .frame(minWidth: 100, maxWidth: 195)
-            Button { rename() } label: { Image(systemName: "pencil") }.help("重命名")
+            if draft.layout.isCustom {
+                Button { rename() } label: { Image(systemName: "pencil") }.help("重命名")
+            }
             Spacer(minLength: 0)
-            Button("＋ 单个按键") { draft.record(.single, new: true) }
-            Button("＋ 组合键") { draft.record(.chord, new: true) }
-            Menu("＋ 鼠标操作") {
-                mouseOptions { draft.insert(Pad(keys: [], mouse: $0)) }
-            }.fixedSize()
-            Divider().frame(height: 24)
-            Button("清空") { confirmingClear = true }
-                .disabled(draft.profile.pads.isEmpty)
+            if draft.layout.isPreset {
+                Text("预置方案只读")
+                Button("复制后编辑") { draft.newProfile(copy: true) }
+            } else {
+                Button("＋ 单个按键") { draft.record(.single, new: true) }
+                Button("＋ 组合键") { draft.record(.chord, new: true) }
+                Menu("＋ 鼠标操作") {
+                    mouseOptions { draft.insert(Pad(keys: [], mouse: $0)) }
+                }.fixedSize()
+                Divider().frame(height: 24)
+                Button("清空") { confirmingClear = true }
+                    .disabled(draft.profile.pads.isEmpty)
+            }
             Button("取消") { close(false) }
             Button("保存") { close(true) }.buttonStyle(.borderedProminent).tint(.blue)
         }
@@ -410,26 +422,31 @@ private struct Inspector: View {
                     Menu("鼠标操作") { mouseOptions(setMouse) }
                 }.fixedSize()
             }
-            TextField(pad.mouse == nil ? "按钮文字，留空显示映射" : "按钮文字，留空显示图标", text: binding(\.label))
-                .textFieldStyle(.roundedBorder)
-            Picker("触发方式", selection: binding(\.repeats)) {
-                Text("单击").tag(false)
-                Text("长按连发").tag(true)
-            }.pickerStyle(.segmented)
-            if pad.repeats {
-                HStack {
-                    Text("间隔")
-                    let interval = binding(\.repeatIntervalMS)
-                    Slider(value: Binding(get: { Double(interval.wrappedValue) },
-                                          set: { interval.wrappedValue = Int($0.rounded()) }),
-                           in: Double(Pad.repeatRange.lowerBound)...Double(Pad.repeatRange.upperBound), step: 50)
-                    Text("\(pad.repeatIntervalMS) ms").monospacedDigit().frame(width: 64, alignment: .trailing)
-                }
-                Text("按下立即触发，移出即停，最长 10 秒")
-                    .font(.callout).foregroundStyle(.secondary)
-            } else {
-                Text(pad.mouse?.isScroll == true ? "左键按下滚动一格，按住不连滚" : "左键按下触发一次，自动松键")
+            if pad.mouse?.isClick == true {
+                Text("轻点在箭尾十字中心单击，长按可拖动定位")
                     .foregroundStyle(.secondary)
+            } else {
+                TextField(pad.mouse == nil ? "按钮文字，留空显示映射" : "按钮文字，留空显示图标", text: binding(\.label))
+                    .textFieldStyle(.roundedBorder)
+                Picker("触发方式", selection: binding(\.repeats)) {
+                    Text("单击").tag(false)
+                    Text("长按连发").tag(true)
+                }.pickerStyle(.segmented)
+                if pad.repeats {
+                    HStack {
+                        Text("间隔")
+                        let interval = binding(\.repeatIntervalMS)
+                        Slider(value: Binding(get: { Double(interval.wrappedValue) },
+                                              set: { interval.wrappedValue = Int($0.rounded()) }),
+                               in: Double(Pad.repeatRange.lowerBound)...Double(Pad.repeatRange.upperBound), step: 50)
+                        Text("\(pad.repeatIntervalMS) ms").monospacedDigit().frame(width: 64, alignment: .trailing)
+                    }
+                    Text("按下立即触发，移出即停，最长 10 秒")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else {
+                    Text(pad.mouse?.isScroll == true ? "左键按下滚动一格，按住不连滚" : "左键按下触发一次，自动松键")
+                        .foregroundStyle(.secondary)
+                }
             }
             HStack {
                 Text("直径")
@@ -440,10 +457,12 @@ private struct Inspector: View {
                 }), in: 32...200, step: 1)
                 Text("\(Int(pad.size)) pt").monospacedDigit().frame(width: 52, alignment: .trailing)
             }
-            HStack {
-                Text("底色")
-                Slider(value: binding(\.opacity), in: 0...1, step: 0.01)
-                Text("\(Int((pad.opacity * 100).rounded()))%").monospacedDigit().frame(width: 52, alignment: .trailing)
+            if pad.mouse?.isClick != true {
+                HStack {
+                    Text("底色")
+                    Slider(value: binding(\.opacity), in: 0...1, step: 0.01)
+                    Text("\(Int((pad.opacity * 100).rounded()))%").monospacedDigit().frame(width: 52, alignment: .trailing)
+                }
             }
             Divider()
             HStack {
@@ -461,6 +480,7 @@ private struct Inspector: View {
     private func setMouse(_ mouse: MouseAction) {
         var value = pad
         value.mouse = mouse
+        if mouse.isClick { value.repeats = false }
         value.keys = []
         draft.update(value)
     }

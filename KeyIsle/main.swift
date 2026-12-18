@@ -39,11 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(screenChanged(_:)),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
         installVisibilityButton()
-        if UserDefaults.standard.data(forKey: "layout") == nil {
-            openEditor()
-        } else {
-            display()
-        }
+        display()
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -62,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             _ = add(panels.isEmpty ? "显示按键" : "隐藏按键", #selector(toggleVisible))
             _ = add("编辑按键布局", #selector(openEditor))
             menu.addItem(.separator())
-            for (i, profile) in layout.profiles.enumerated() {
+            for (i, profile) in layout.allProfiles.enumerated() {
                 let entry = add(profile.name, #selector(selectProfile(_:)))
                 entry.tag = i
                 entry.state = layout.current == i ? .on : .off
@@ -80,7 +76,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func selectProfile(_ sender: NSMenuItem) {
         layout.current = sender.tag
-        layout.save()
         display()
     }
 
@@ -102,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func editPad(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? UUID,
-              layout.profiles[layout.current].pads.contains(where: { $0.id == id }) else { return }
+              layout.activeProfile.pads.contains(where: { $0.id == id }) else { return }
         presentEditor(selecting: id)
     }
 
@@ -252,20 +247,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func display() {
         hidePanels()
-        guard !layout.profiles[layout.current].pads.isEmpty else { return }
+        guard !layout.activeProfile.pads.isEmpty else { return }
         guard AXIsProcessTrusted() else {
             requestAccess()
             return
         }
         guard let screen = NSScreen.screens.first?.visibleFrame else { return }
-        panels = layout.profiles[layout.current].pads.enumerated().map { index, pad in
+        panels = layout.activeProfile.pads.enumerated().map { index, pad in
             let panel = KeyPanel(pad: pad, slot: index, screen: screen)
+            guard !layout.isPreset else { return panel }
             panel.onMenu = { [weak self] panel, point in self?.showPadMenu(panel, at: point) }
             panel.onMove = { [weak self] pad in
                 guard let self else { return }
-                let profile = self.layout.current
-                guard let index = self.layout.profiles[profile].pads.firstIndex(where: { $0.id == pad.id }) else { return }
-                self.layout.profiles[profile].pads[index] = pad
+                guard let index = self.layout.activeProfile.pads.firstIndex(where: { $0.id == pad.id }) else { return }
+                self.layout.activeProfile.pads[index] = pad
                 self.layout.save()
             }
             return panel

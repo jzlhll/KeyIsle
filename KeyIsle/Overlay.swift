@@ -37,6 +37,51 @@ private struct WheelGlyph: Shape {
     }
 }
 
+// 以 80 pt 设计稿为基准，绘制和发送点击共用同一个箭尾坐标。
+private struct ClickGlyph: View {
+    let pad: Pad
+
+    static func offset(for pad: Pad) -> CGPoint {
+        let distance = pad.size * 13 / 80
+        return CGPoint(x: pad.mouse == .left ? distance : -distance, y: distance)
+    }
+
+    var body: some View {
+        let scale = pad.size / 80
+        let center = pad.size / 2
+        let offset = Self.offset(for: pad)
+        let tail = CGPoint(x: center + offset.x, y: center + offset.y)
+        let tip = CGPoint(x: center - offset.x, y: center - offset.y)
+        let arm = 10 * scale
+        let cross = Path { path in
+            path.move(to: CGPoint(x: tail.x - arm, y: tail.y))
+            path.addLine(to: CGPoint(x: tail.x + arm, y: tail.y))
+            path.move(to: CGPoint(x: tail.x, y: tail.y - arm))
+            path.addLine(to: CGPoint(x: tail.x, y: tail.y + arm))
+        }
+        let arrow = Path { path in
+            path.move(to: tail)
+            path.addLine(to: tip)
+            path.move(to: CGPoint(x: tip.x, y: center + 5 * scale))
+            path.addLine(to: tip)
+            path.addLine(to: CGPoint(x: center + (offset.x > 0 ? 5 : -5) * scale, y: tip.y))
+        }
+        ZStack {
+            outlined(cross, width: 2.2, color: Color(red: 0.63, green: 0.71, blue: 0.82))
+                .compositingGroup().opacity(0.78)
+            outlined(arrow, width: 5.6, color: Color(red: 0.96, green: 0.97, blue: 1))
+        }
+    }
+
+    private func outlined(_ path: Path, width: CGFloat, color: Color) -> some View {
+        let style = StrokeStyle(lineWidth: width * pad.size / 80, lineCap: .round, lineJoin: .round)
+        var border = style
+        border.lineWidth += 2.6 * pad.size / 80
+        return path.stroke(Color(red: 0.09, green: 0.13, blue: 0.21), style: border)
+            .overlay(path.stroke(color, style: style))
+    }
+}
+
 // 常驻开关固定为 30% 不透明度，调试开关仅影响映射按钮。
 struct KeyGlyph: View {
     static var debug = false
@@ -47,8 +92,30 @@ struct KeyGlyph: View {
     var keysVisible: Bool?
 
     var body: some View {
+        Group {
+            if pad.mouse?.isClick == true {
+                ClickGlyph(pad: pad)
+                    .shadow(color: selected ? .blue : .clear, radius: 4)
+            } else {
+                standardGlyph
+            }
+        }
+        .frame(width: pad.size, height: pad.size)
+        .overlay {
+            if selected && pad.mouse?.isClick != true {
+                Circle().strokeBorder(.white, lineWidth: 2)
+                    .shadow(color: .blue, radius: 5)
+            }
+        }
+        .compositingGroup()
+        .opacity(keysVisible != nil ? 0.30 : (Self.debug ? 0.06 : 1))
+        .contentShape(Circle())
+        .accessibilityLabel(keysVisible.map { $0 ? "隐藏按键" : "显示按键" } ?? pad.mapping)
+    }
+
+    private var standardGlyph: some View {
         let title = pad.label.isEmpty ? pad.mapping : pad.label
-        Circle()
+        return Circle()
             .fill(Color.black.opacity(pressed ? min(1, pad.opacity + 0.25) : pad.opacity))
             .overlay(Circle().strokeBorder(.white.opacity(pressed ? 0.55 : 0.15), lineWidth: 1))
             .overlay {
@@ -79,17 +146,7 @@ struct KeyGlyph: View {
                         .padding(.horizontal, pad.size * 0.09)
                 }
             }
-            .frame(width: pad.size, height: pad.size)
-            .overlay {
-                if selected {
-                    Circle().strokeBorder(.white, lineWidth: 2)
-                        .shadow(color: .blue, radius: 5)
-                }
-            }
-            .compositingGroup()
-            .opacity(keysVisible != nil ? 0.30 : (Self.debug ? 0.06 : 1))
-            .contentShape(Circle())
-            .accessibilityLabel(keysVisible.map { $0 ? "隐藏按键" : "显示按键" } ?? pad.mapping)
+
     }
 }
 
@@ -108,7 +165,7 @@ struct PadGesture {
     }
 
     enum Result {
-        case pending, menu, move(Pad)
+        case pending, tap, move(Pad)
     }
 
     mutating func update(at point: CGPoint, time: TimeInterval, ended: Bool, area: CGSize) -> Result {
@@ -117,7 +174,7 @@ struct PadGesture {
         let displaced = hypot(dx, dy) >= 4
         if displaced { moved = true }
         guard time - timestamp >= 0.35 else {
-            return ended && !moved ? .menu : .pending
+            return ended && !moved ? .tap : .pending
         }
         guard dragging || displaced else { return .pending }
         dragging = true
@@ -310,39 +367,63 @@ final class KeyPanel: NSPanel {
             let point = convertPoint(toScreen: event.locationInWindow)
             if event.type == .rightMouseDown {
                 guard NSBezierPath(ovalIn: frame).contains(point) else { return }
-                beginRightClick(at: point, time: event.timestamp)
+                beginPositioning(at: point, time: event.timestamp)
             } else {
-                updateRightClick(at: point, time: event.timestamp, ended: event.type == .rightMouseUp)
+                updatePositioning(at: point, time: event.timestamp, ended: event.type == .rightMouseUp)
             }
         default:
             super.sendEvent(event)
         }
     }
 
-    fileprivate func beginRightClick(at point: CGPoint, time: TimeInterval) {
+    fileprivate func beginPositioning(at point: CGPoint, time: TimeInterval) {
         Self.repeating?.endLeftClick()
         cancelPress()
         gesture = PadGesture(original: pad, start: point, timestamp: time)
         showPress(false)
     }
 
-    fileprivate func updateRightClick(at point: CGPoint, time: TimeInterval, ended: Bool) {
+    fileprivate func updatePositioning(at point: CGPoint, time: TimeInterval, ended: Bool, clickProxy: CGEventTapProxy? = nil) {
         guard let result = gesture?.update(at: point, time: time, ended: ended, area: area.size) else { return }
         if ended {
             gesture = nil
             showPress(false)
         }
         switch result {
-        case .menu:
+        case .tap:
+            if let clickProxy {
+                postClick(proxy: clickProxy)
+                return
+            }
             // 先退出事件回调，再进入菜单的事件循环。
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.isVisible else { return }
                 self.onMenu?(self, point)
             }
         case .move(let value):
+            guard let onMove else { return }
             move(to: value)
-            if ended { onMove?(pad) }
+            if ended { onMove(pad) }
         case .pending: break
+        }
+    }
+
+    private func postClick(proxy: CGEventTapProxy) {
+        Self.active?.endPress()
+        let offset = ClickGlyph.offset(for: pad)
+        let point = CGPoint(x: frame.midX + offset.x,
+                            y: CGDisplayBounds(CGMainDisplayID()).height - frame.midY + offset.y)
+        let left = pad.mouse == .left
+        let button: CGMouseButton = left ? .left : .right
+        guard let down = CGEvent(mouseEventSource: nil, mouseType: left ? .leftMouseDown : .rightMouseDown,
+                                 mouseCursorPosition: point, mouseButton: button),
+              let up = CGEvent(mouseEventSource: nil, mouseType: left ? .leftMouseUp : .rightMouseUp,
+                               mouseCursorPosition: point, mouseButton: button) else { return }
+        // 从当前监听器之后投递，避免合成点击再次命中悬浮按钮。
+        for event in [down, up] {
+            event.flags = []
+            event.setIntegerValueField(.mouseEventClickState, value: 1)
+            event.tapPostEvent(proxy)
         }
     }
 
@@ -398,10 +479,10 @@ final class MouseInput {
                                     .rightMouseDown, .rightMouseDragged, .rightMouseUp]
         let mask = types.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
         guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
-            options: .defaultTap, eventsOfInterest: mask, callback: { _, type, event, context in
+            options: .defaultTap, eventsOfInterest: mask, callback: { proxy, type, event, context in
                 guard let context else { return Unmanaged.passUnretained(event) }
                 let input = Unmanaged<MouseInput>.fromOpaque(context).takeUnretainedValue()
-                return input.handle(type, event) ? nil : Unmanaged.passUnretained(event)
+                return input.handle(type, event, proxy: proxy) ? nil : Unmanaged.passUnretained(event)
             }, userInfo: Unmanaged.passUnretained(self).toOpaque()),
             let source = CFMachPortCreateRunLoopSource(nil, tap, 0) else { return nil }
         self.tap = tap
@@ -413,7 +494,7 @@ final class MouseInput {
         if let tap { CFMachPortInvalidate(tap) }
     }
 
-    private func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
+    private func handle(_ type: CGEventType, _ event: CGEvent, proxy: CGEventTapProxy) -> Bool {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             cancel()
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
@@ -432,34 +513,44 @@ final class MouseInput {
                     $0.occlusionState.contains(.visible) && NSBezierPath(ovalIn: $0.frame).contains(point)
             }
             if type == .leftMouseDown {
-                left?.endLeftClick()
+                left?.cancelPress()
                 left = panel
-                panel?.beginLeftClick()
+                if let panel, panel.pad.mouse?.isClick == true {
+                    if right === panel { right = nil }
+                    panel.beginPositioning(at: point, time: time)
+                } else {
+                    panel?.beginLeftClick()
+                }
             } else {
                 right?.cancelPress()
+                if left === panel { left = nil }
                 right = panel
-                panel?.beginRightClick(at: point, time: time)
+                panel?.beginPositioning(at: point, time: time)
             }
             return panel != nil
-        case .leftMouseDragged:
+        case .leftMouseDragged, .leftMouseUp:
             guard let left else { return false }
-            left.dragLeftClick(to: point)
-        case .leftMouseUp:
-            guard let left else { return false }
-            left.endLeftClick()
-            self.left = nil
+            let ended = type == .leftMouseUp
+            if ended { self.left = nil }
+            if left.pad.mouse?.isClick == true {
+                left.updatePositioning(at: point, time: time, ended: ended, clickProxy: proxy)
+            } else if ended {
+                left.endLeftClick()
+            } else {
+                left.dragLeftClick(to: point)
+            }
         case .rightMouseDragged, .rightMouseUp:
             guard let right else { return false }
             let ended = type == .rightMouseUp
             if ended { self.right = nil }
-            right.updateRightClick(at: point, time: time, ended: ended)
+            right.updatePositioning(at: point, time: time, ended: ended)
         default: return false
         }
         return true
     }
 
     func cancel() {
-        left?.endLeftClick()
+        left?.cancelPress()
         right?.cancelPress()
         left = nil
         right = nil
