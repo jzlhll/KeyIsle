@@ -40,6 +40,15 @@ enum MouseAction: Int32, Codable {
     }
 }
 
+// 普通按键使用原桌面范围，鼠标左右键的画布额外覆盖底部程序坞。
+struct PadArea {
+    let desktop: CGRect
+    let canvas: CGRect
+
+    var width: CGFloat { desktop.width }
+    var height: CGFloat { desktop.height }
+}
+
 struct Pad: Codable, Identifiable {
     var id = UUID()
     var keys: [UInt16]
@@ -57,17 +66,35 @@ struct Pad: Codable, Identifiable {
         mouse?.title ?? keyTitle(keys)
     }
 
-    // 原点沿用旧布局的左下角，编辑画布以左上角为原点。
-    func center(in area: CGSize) -> CGPoint {
-        CGPoint(x: size / 2 + x * (area.width - size), y: size / 2 + (1 - y) * (area.height - size))
+    // 绘制、拖动边界和点击共用箭尾十字中心。
+    var clickOffset: CGPoint {
+        let distance = size * 13 / 80
+        return CGPoint(x: mouse == .left ? distance : -distance, y: distance)
     }
 
-    mutating func move(to point: CGPoint, in area: CGSize) {
+    private func extraTravel(in area: PadArea) -> CGFloat {
+        guard mouse?.isClick == true else { return 0 }
+        return area.canvas.height - area.height + size / 2 - clickOffset.y - 1
+    }
+
+    // 保留旧布局的 0...1 坐标。负值只表示左右键越过原下界的比例，-1 对应屏幕底边。
+    func center(in area: PadArea) -> CGPoint {
+        let distance = y < 0 ? y * extraTravel(in: area) : y * (area.height - size)
+        return CGPoint(x: size / 2 + x * (area.width - size), y: area.height - size / 2 - distance)
+    }
+
+    mutating func move(to point: CGPoint, in area: PadArea) {
         x = min(1, max(0, (point.x - size / 2) / max(1, area.width - size)))
-        y = 1 - min(1, max(0, (point.y - size / 2) / max(1, area.height - size)))
+        let distance = area.height - size / 2 - point.y
+        let extra = extraTravel(in: area)
+        if distance < 0 && extra > 0 {
+            y = max(-1, distance / extra)
+        } else {
+            y = min(1, max(0, distance / max(1, area.height - size)))
+        }
     }
 
-    mutating func resize(_ diameter: Double, in area: CGSize) {
+    mutating func resize(_ diameter: Double, in area: PadArea) {
         let point = center(in: area)
         size = min(200, max(32, diameter))
         move(to: point, in: area)
@@ -115,80 +142,143 @@ struct Profile: Codable, Identifiable {
     var pads: [Pad]
 }
 
-struct Layout: Codable {
-    // 按 2560 × 1314 pt 可用区域换算，四个鼠标键的中心间距均为 90 pt。
-    private static let mousePreset = Profile(name: "默认方案1", pads: [
-        Pad(keys: [], mouse: .side4, x: 1923.0 / 2480, y: 836.0 / 1234),
-        Pad(keys: [], mouse: .side5, x: 2013.0 / 2480, y: 836.0 / 1234),
-        Pad(keys: [], mouse: .up, x: 1923.0 / 2480, y: 746.0 / 1234),
-        Pad(keys: [], mouse: .down, x: 2013.0 / 2480, y: 746.0 / 1234),
-        Pad(keys: [53], x: 115.7578125 / 2480, y: 1141.01953125 / 1234)
-    ])
+struct Layout {
+    // 预置方案只重排按键，固定 ID 用于跨启动恢复选择。
+    private var presets = [
+        Profile(id: UUID(uuidString: "5C0EF3E7-C988-4613-A0A1-20B7C3EECE8A")!, name: "默认方案1", pads: []),
+        Profile(id: UUID(uuidString: "2126A74F-D8A3-45A3-98D4-8D9B6A19CD3F")!, name: "默认方案2", pads: [])
+    ]
 
-    private static let keyboardPreset = Profile(name: "默认方案2", pads: [
-        Pad(keys: [53], x: 0.012903225806451613, y: 0.9416531604538088),
-        Pad(keys: [18], x: 0.7048387096774194, y: 0.40680713128038903),
-        Pad(keys: [19], x: 0.7580645161290323, y: 0.40680713128038903),
-        Pad(keys: [20], x: 0.8112903225806452, y: 0.40680713128038903),
-        Pad(keys: [21], x: 0.864516129032258, y: 0.40680713128038903),
-        Pad(keys: [23], x: 0.917741935483871, y: 0.40680713128038903),
-        Pad(keys: [12], x: 0.7048387096774194, y: 0.513776337115073),
-        Pad(keys: [14], x: 0.7580645161290323, y: 0.513776337115073),
-        Pad(keys: [15], x: 0.8112903225806452, y: 0.513776337115073),
-        Pad(keys: [17], x: 0.864516129032258, y: 0.513776337115073),
-        Pad(keys: [6], x: 0.7048387096774194, y: 0.299837925445705),
-        Pad(keys: [7], x: 0.7580645161290323, y: 0.299837925445705),
-        Pad(keys: [8], x: 0.8112903225806452, y: 0.299837925445705),
-        Pad(keys: [9], x: 0.864516129032258, y: 0.299837925445705),
-        Pad(keys: [11], x: 0.8112903225806452, y: 0.8346839546191248),
-        Pad(keys: [56, 19], x: 0.11935483870967742, y: 0.7277147487844409),
-        Pad(keys: [56, 20], x: 0.17258064516129032, y: 0.7277147487844409),
-        Pad(keys: [56, 18], x: 0.06612903225806452, y: 0.7277147487844409),
-        Pad(keys: [56, 14], x: 0.06612903225806452, y: 0.6207455429497568),
-        Pad(keys: [56, 15], x: 0.11935483870967742, y: 0.6207455429497568),
-        Pad(keys: [56, 3], x: 0.17258064516129032, y: 0.6207455429497568),
-        Pad(keys: [55, 18], x: 0.06612903225806452, y: 0.8346839546191248),
-        Pad(keys: [55, 19], x: 0.11935483870967742, y: 0.8346839546191248),
-        Pad(keys: [55, 20], x: 0.17258064516129032, y: 0.8346839546191248),
-        Pad(keys: [3], x: 0.917741935483871, y: 0.513776337115073),
-        Pad(keys: [46], x: 0.7580645161290323, y: 0.8346839546191248),
-        Pad(keys: [], mouse: .up, x: 0.7580645161290323, y: 0.6207455429497568),
-        Pad(keys: [], mouse: .down, x: 0.8112903225806452, y: 0.6207455429497568),
-        Pad(keys: [49], size: 99, x: 0.8673303535148313, y: 0.07942386831275716),
-        Pad(keys: [50], x: 0.06612903225806452, y: 0.513776337115073),
-        Pad(keys: [], mouse: .side5, x: 0.864516129032258, y: 0.6207455429497568),
-        Pad(keys: [], mouse: .side4, x: 0.917741935483871, y: 0.6207455429497568),
-        Pad(keys: [56, 8], x: 0.22580645161290322, y: 0.6207455429497568)
-    ])
+    private var presetClickPositions: [MouseAction: CGPoint] = [:]
 
-    private static let presets = [mousePreset, keyboardPreset]
+    // 预置方案按可用屏幕排版，再转换成普通方案的相对坐标，复制后仍可直接编辑。
+    mutating func arrangePresets(in area: PadArea) {
+        let diameter = 92.0
+        let spaceDiameter = 114.0
+        let radius = diameter / 2
+        let left = max(radius + 16, area.width * 0.026)
+        let right = area.width - 16 - radius
+        // 左右各预留四个列间距，窄屏先向左展开组合键，再压缩列距。
+        let step = min(max(diameter + 20, (area.width * 0.06).rounded()), floor((right - left) / 8))
 
-    // 只保存用户方案。每次启动都选中第一项，预置方案始终排在末尾。
-    private enum CodingKeys: CodingKey { case profiles }
+        func pad(_ keys: [UInt16], mouse: MouseAction? = nil, size: Double = diameter,
+                 x: CGFloat, y: CGFloat) -> Pad {
+            var pad = Pad(keys: keys, mouse: mouse, size: size)
+            if let mouse, let position = presetClickPositions[mouse] {
+                pad.x = position.x
+                pad.y = position.y
+            } else {
+                pad.move(to: CGPoint(x: x.rounded(), y: y.rounded()), in: area)
+            }
+            return pad
+        }
+
+        let mouseX = area.width * 0.78 - step / 2
+        let mouseY = area.height * 0.36 - step / 2
+        presets[0].pads = [
+            pad([], mouse: .side4, x: mouseX, y: mouseY),
+            pad([], mouse: .side5, x: mouseX + step, y: mouseY),
+            pad([], mouse: .up, x: mouseX, y: mouseY + step),
+            pad([], mouse: .down, x: mouseX + step, y: mouseY + step),
+            pad([], mouse: .left, x: mouseX, y: mouseY + 2 * step),
+            pad([], mouse: .right, x: mouseX + step, y: mouseY + 2 * step),
+            pad([53], x: area.width * 0.06, y: max(64 + radius, area.height * 0.10))
+        ]
+
+        // 右侧六行普通键下方是 Space，多余高度分给顶边和两处组间空隙。
+        let rows = 6.0
+        let margin = max(0, area.height - rows * (diameter + 12) - spaceDiameter)
+        let top = min(64, floor(margin * 0.75))
+        let available = area.height - top - min(24, margin - top) - spaceDiameter
+        let row = min(step, floor(available / rows))
+        let extra = min(row, floor((available - rows * row) / 3))
+        let topY = top + radius
+        let firstY = topY + extra
+        let wheelY = firstY + 2 * row + extra
+        let leftKeys = min(left + step, right - 8 * step)
+        let rightKeys = right - 4 * step
+
+        var pads: [Pad] = []
+        func addRow(_ keys: [[UInt16]], x: CGFloat, y: CGFloat) {
+            for (column, mapping) in keys.enumerated() {
+                pads.append(pad(mapping, x: x + CGFloat(column) * step, y: y))
+            }
+        }
+
+        addRow([[50], [56, 8], [53]], x: left, y: topY)
+        addRow([[56, 18], [56, 19], [56, 20]], x: leftKeys, y: topY + row)
+        addRow([[55, 18], [55, 19], [55, 20]], x: leftKeys, y: topY + 2 * row)
+        addRow([[56, 14], [56, 15], [56, 3]], x: leftKeys, y: topY + 3 * row)
+
+        addRow([[115], [119]], x: rightKeys + step, y: firstY)
+        addRow([[56, 11], [46], [11]], x: rightKeys, y: firstY + row)
+        for (column, action) in [MouseAction.up, .down, .side5, .side4].enumerated() {
+            pads.append(pad([], mouse: action, x: rightKeys + CGFloat(column + 1) * step, y: wheelY))
+        }
+        addRow([[12], [14], [15], [17], [3]], x: rightKeys, y: wheelY + row)
+        addRow([[18], [19], [20], [21], [23]], x: rightKeys, y: wheelY + 2 * row)
+        addRow([[6], [7], [8], [9]], x: rightKeys, y: wheelY + 3 * row)
+        let spaceY = wheelY + 4 * row + extra + (spaceDiameter - diameter) / 2
+        pads.append(pad([49], size: spaceDiameter, x: right - step, y: spaceY))
+        presets[1].pads = pads
+    }
+
+    // 预置方案只保存左右键的相对位置，兼容旧版按下标保存的方案。
+    private struct SavedLayout: Codable {
+        let profiles: [Profile]
+        let selectedProfileID: UUID?
+        let presetClickPositions: [MouseAction: CGPoint]?
+        var current: Int?
+    }
+
     var profiles = [Profile(name: "当前方案", pads: [])]
     var current = 0
 
-    var allProfiles: [Profile] { profiles + Self.presets }
+    var allProfiles: [Profile] { profiles + presets }
     var isPreset: Bool { current >= profiles.count }
     var isCustom: Bool { current > 0 && !isPreset }
 
     var activeProfile: Profile {
-        get { isPreset ? Self.presets[current - profiles.count] : profiles[current] }
+        get { isPreset ? presets[current - profiles.count] : profiles[current] }
         set {
             guard !isPreset else { return }
             profiles[current] = newValue
         }
     }
 
+    mutating func savePosition(of pad: Pad) {
+        guard let index = activeProfile.pads.firstIndex(where: { $0.id == pad.id }) else { return }
+        if isPreset {
+            let preset = current - profiles.count
+            guard let mouse = presets[preset].pads[index].mouse, mouse.isClick else { return }
+            presets[preset].pads[index].x = pad.x
+            presets[preset].pads[index].y = pad.y
+            presetClickPositions[mouse] = CGPoint(x: pad.x, y: pad.y)
+        } else {
+            profiles[current].pads[index] = pad
+        }
+        save()
+    }
+
     static func load() -> Layout {
         guard let data = UserDefaults.standard.data(forKey: "layout"),
-              var layout = try? JSONDecoder().decode(Layout.self, from: data),
-              !layout.profiles.isEmpty else { return Layout() }
+              let saved = try? JSONDecoder().decode(SavedLayout.self, from: data),
+              !saved.profiles.isEmpty else { return Layout() }
+        var layout = Layout()
+        layout.profiles = saved.profiles
+        layout.presetClickPositions = saved.presetClickPositions ?? [:]
         layout.profiles[0].name = "当前方案"
+        if let id = saved.selectedProfileID {
+            layout.current = layout.allProfiles.firstIndex { $0.id == id } ?? 0
+        } else if let index = saved.current, layout.profiles.indices.contains(index) {
+            layout.current = index
+        }
         return layout
     }
 
     func save() {
-        if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: "layout") }
+        let saved = SavedLayout(profiles: profiles, selectedProfileID: activeProfile.id,
+                                presetClickPositions: presetClickPositions)
+        if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: "layout") }
     }
 }

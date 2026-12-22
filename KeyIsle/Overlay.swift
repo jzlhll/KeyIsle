@@ -41,15 +41,10 @@ private struct WheelGlyph: Shape {
 private struct ClickGlyph: View {
     let pad: Pad
 
-    static func offset(for pad: Pad) -> CGPoint {
-        let distance = pad.size * 13 / 80
-        return CGPoint(x: pad.mouse == .left ? distance : -distance, y: distance)
-    }
-
     var body: some View {
         let scale = pad.size / 80
         let center = pad.size / 2
-        let offset = Self.offset(for: pad)
+        let offset = pad.clickOffset
         let tail = CGPoint(x: center + offset.x, y: center + offset.y)
         let tip = CGPoint(x: center - offset.x, y: center - offset.y)
         let arm = 10 * scale
@@ -87,6 +82,7 @@ struct KeyGlyph: View {
     static var debug = false
 
     let pad: Pad
+    var isPreset = false
     var pressed = false
     var selected = false
     var keysVisible: Bool?
@@ -115,6 +111,7 @@ struct KeyGlyph: View {
 
     private var standardGlyph: some View {
         let title = pad.label.isEmpty ? pad.mapping : pad.label
+        let mouse = pad.label.isEmpty ? pad.mouse : nil
         return Circle()
             .fill(Color.black.opacity(pressed ? min(1, pad.opacity + 0.25) : pad.opacity))
             .overlay(Circle().strokeBorder(.white.opacity(pressed ? 0.55 : 0.15), lineWidth: 1))
@@ -123,25 +120,25 @@ struct KeyGlyph: View {
                     Image(systemName: keysVisible ? "eye.slash" : "eye")
                         .font(.system(size: pad.size * 0.42, weight: .medium))
                         .foregroundStyle(.white.opacity(0.92))
-                } else if let mouse = pad.mouse, pad.label.isEmpty {
-                    if mouse.isScroll {
-                        WheelGlyph(repeats: pad.repeats)
-                            .fill(style: FillStyle(eoFill: true))
-                            .frame(width: pad.size * 0.32, height: pad.size * 0.64)
-                            .rotationEffect(.degrees(mouse == .up ? 0 : 180))
-                            .foregroundStyle(.white.opacity(0.92))
-                    } else {
-                        Image(mouse == .side5 ? "MouseSideUp" : "MouseSideDown")
-                            .renderingMode(.original)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(height: pad.size * 0.65)
-                            .accessibilityHidden(true)
-                    }
+                } else if mouse?.isScroll == true {
+                    WheelGlyph(repeats: pad.repeats)
+                        .fill(style: FillStyle(eoFill: true))
+                        .frame(width: pad.size * 0.32, height: pad.size * 0.64)
+                        .rotationEffect(.degrees(mouse == .up ? 0 : 180))
+                        .foregroundStyle(.white.opacity(0.92))
+                } else if let mouse,
+                          let icon = NSImage(named: mouse == .side5 ? "MouseSideUp" : "MouseSideDown") {
+                    // AppKit 同时支持资源目录和直接打包的 PNG，缺图时回退到按键文字。
+                    Image(nsImage: icon)
+                        .renderingMode(.original)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: pad.size * 0.65)
+                        .accessibilityHidden(true)
                 } else {
                     Text(verbatim: title)
                         .font(.system(size: pad.size * 0.32, weight: .regular))
-                        .foregroundStyle(.white.opacity(0.92))
+                        .foregroundStyle(.white.opacity(isPreset ? 0.60 : 0.92))
                         .lineLimit(1).minimumScaleFactor(0.2)
                         .padding(.horizontal, pad.size * 0.09)
                 }
@@ -168,7 +165,7 @@ struct PadGesture {
         case pending, tap, move(Pad)
     }
 
-    mutating func update(at point: CGPoint, time: TimeInterval, ended: Bool, area: CGSize) -> Result {
+    mutating func update(at point: CGPoint, time: TimeInterval, ended: Bool, area: PadArea) -> Result {
         let dx = point.x - start.x
         let dy = point.y - start.y
         let displaced = hypot(dx, dy) >= 4
@@ -191,9 +188,10 @@ final class KeyPanel: NSPanel {
     override var canBecomeMain: Bool { false }
     private(set) var pad: Pad
     private let face: NSHostingView<KeyGlyph>
-    private let area: CGRect
+    private let area: PadArea
     private let slot: Int32
-    private let onToggle: (() -> Void)?
+    private let onVisibilityClick: ((_ isDoubleClick: Bool) -> Void)?
+    private var pendingToggle: DispatchWorkItem?
     private static weak var active: KeyPanel?
     private var releaseTimer: Timer?
     private var pendingMouseUp: CGEvent?
@@ -203,22 +201,27 @@ final class KeyPanel: NSPanel {
     var onMove: ((Pad) -> Void)?
     var onMenu: ((KeyPanel, CGPoint) -> Void)?
 
-    init(pad: Pad, slot: Int, screen: NSRect, onToggle: (() -> Void)? = nil) {
-        self.onToggle = onToggle
+    init(pad: Pad, slot: Int, area: PadArea, isPreset: Bool = false,
+         onVisibilityClick: ((_ isDoubleClick: Bool) -> Void)? = nil) {
+        self.onVisibilityClick = onVisibilityClick
         self.pad = pad
         self.slot = Int32(slot)
-        area = screen
-        face = NSHostingView(rootView: KeyGlyph(pad: pad))
-        let point = pad.center(in: screen.size)
-        let frame = NSRect(x: screen.minX + point.x - pad.size / 2,
-                           y: screen.maxY - point.y - pad.size / 2,
+        self.area = area
+        face = NSHostingView(rootView: KeyGlyph(pad: pad, isPreset: isPreset))
+        let point = pad.center(in: area)
+        let frame = NSRect(x: area.desktop.minX + point.x - pad.size / 2,
+                           y: area.desktop.maxY - point.y - pad.size / 2,
                            width: pad.size, height: pad.size)
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
-        level = onToggle == nil ? .floating : NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
+        if onVisibilityClick != nil {
+            level = NSWindow.Level(rawValue: Self.pointerLevel.rawValue + 1)
+        } else {
+            level = pad.mouse?.isClick == true ? Self.pointerLevel : .floating
+        }
         hidesOnDeactivate = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         ignoresMouseEvents = pad.mouse != nil
@@ -232,6 +235,14 @@ final class KeyPanel: NSPanel {
         }
     }
 
+    static let pointerLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1)
+
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        // 透明边距可以超出屏幕，实际点击点由 Pad.move 限制。
+        if pad.mouse?.isClick == true { return frameRect }
+        return super.constrainFrameRect(frameRect, to: screen)
+    }
+
     func updateVisibilityIcon(keysVisible: Bool) {
         face.rootView.keysVisible = keysVisible
         contentView?.setAccessibilityElement(true)
@@ -240,15 +251,30 @@ final class KeyPanel: NSPanel {
     }
 
     private func showPress(_ pressed: Bool) {
-        face.rootView = KeyGlyph(pad: pad, pressed: pressed, selected: gesture != nil,
-                                 keysVisible: face.rootView.keysVisible)
+        var glyph = face.rootView
+        glyph.pressed = pressed
+        glyph.selected = gesture != nil
+        face.rootView = glyph
     }
 
     fileprivate func beginLeftClick() {
         Self.repeating?.endLeftClick()
         guard gesture == nil else { return }
-        if let onToggle {
-            onToggle()
+        if let onVisibilityClick {
+            // 只延迟眼睛的单击，避免双击切换方案时先隐藏按键。
+            if let pendingToggle {
+                pendingToggle.cancel()
+                self.pendingToggle = nil
+                onVisibilityClick(true)
+            } else {
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self, self.isVisible else { return }
+                    self.pendingToggle = nil
+                    self.onVisibilityClick?(false)
+                }
+                pendingToggle = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: work)
+            }
             return
         }
         guard let target = NSWorkspace.shared.frontmostApplication,
@@ -353,6 +379,8 @@ final class KeyPanel: NSPanel {
     }
 
     func cancelPress() {
+        pendingToggle?.cancel()
+        pendingToggle = nil
         endLeftClick()
         endPress()
         if let gesture, gesture.dragging { move(to: gesture.original) }
@@ -384,7 +412,7 @@ final class KeyPanel: NSPanel {
     }
 
     fileprivate func updatePositioning(at point: CGPoint, time: TimeInterval, ended: Bool, clickProxy: CGEventTapProxy? = nil) {
-        guard let result = gesture?.update(at: point, time: time, ended: ended, area: area.size) else { return }
+        guard let result = gesture?.update(at: point, time: time, ended: ended, area: area) else { return }
         if ended {
             gesture = nil
             showPress(false)
@@ -410,7 +438,7 @@ final class KeyPanel: NSPanel {
 
     private func postClick(proxy: CGEventTapProxy) {
         Self.active?.endPress()
-        let offset = ClickGlyph.offset(for: pad)
+        let offset = pad.clickOffset
         let point = CGPoint(x: frame.midX + offset.x,
                             y: CGDisplayBounds(CGMainDisplayID()).height - frame.midY + offset.y)
         let left = pad.mouse == .left
@@ -429,9 +457,9 @@ final class KeyPanel: NSPanel {
 
     private func move(to value: Pad) {
         pad = value
-        let point = pad.center(in: area.size)
-        setFrameOrigin(CGPoint(x: area.minX + point.x - pad.size / 2,
-                               y: area.maxY - point.y - pad.size / 2))
+        let point = pad.center(in: area)
+        setFrameOrigin(CGPoint(x: area.desktop.minX + point.x - pad.size / 2,
+                               y: area.desktop.maxY - point.y - pad.size / 2))
     }
 }
 

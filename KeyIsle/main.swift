@@ -7,8 +7,22 @@ private func postKey(_ key: UInt16, _ down: Bool, _ modifiers: UInt32) {
     event.post(tap: .cghidEventTap)
 }
 
+private extension NSScreen {
+    var padArea: PadArea {
+        let desktop = visibleFrame
+        let canvas = CGRect(x: desktop.minX, y: frame.minY, width: desktop.width,
+                            height: desktop.maxY - frame.minY)
+        return PadArea(desktop: desktop, canvas: canvas)
+    }
+}
+
 private final class EditorPanel: NSPanel {
+    weak var draft: Draft?
     override var canBecomeKey: Bool { true }
+
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
 }
 
 // 编辑时暂停所有输入，使用时只显示不激活应用的独立按键窗口。
@@ -27,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setKeySink(postKey)
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(named: "MenuBarIcon")
+        item.button?.image?.isTemplate = true
         item.button?.setAccessibilityLabel("键屿 KeyIsle")
         let menu = NSMenu()
         menu.delegate = self
@@ -38,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         NotificationCenter.default.addObserver(self, selector: #selector(screenChanged(_:)),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
-        installVisibilityButton()
+        updateScreenLayout()
         display()
     }
 
@@ -75,7 +90,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func selectProfile(_ sender: NSMenuItem) {
-        layout.current = sender.tag
+        activateProfile(at: sender.tag)
+    }
+
+    private func activateProfile(at index: Int) {
+        guard layout.allProfiles.indices.contains(index) else { return }
+        layout.current = index
+        layout.save()
         display()
     }
 
@@ -116,23 +137,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func createEditor(selecting padID: UUID?) {
-        guard let screen = NSScreen.screens.first?.visibleFrame else { return }
+        guard let area = NSScreen.screens.first?.padArea else { return }
         previousApp = NSWorkspace.shared.frontmostApplication
         wasVisible = !panels.isEmpty
         hidePanels()
-        let draft = Draft(layout, area: screen.size)
+        let draft = Draft(layout, area: area)
         draft.selection = padID
-        let panel = EditorPanel(contentRect: screen, styleMask: [.borderless], backing: .buffered, defer: false)
+        let panel = EditorPanel(contentRect: area.canvas, styleMask: [.borderless], backing: .buffered, defer: false)
+        panel.draft = draft
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hidesOnDeactivate = true
         panel.hasShadow = false
-        panel.level = .floating
+        panel.level = KeyPanel.pointerLevel
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.contentView = NSHostingView(rootView: Editor(draft: draft) { [weak self] save in
             self?.closeEditor(save ? draft.layout : nil)
         })
-        panel.setFrame(screen, display: true)
+        panel.setFrame(area.canvas, display: true)
         editor = panel
         let events: NSEvent.EventTypeMask = [.keyDown, .keyUp, .flagsChanged, .scrollWheel,
                                              .otherMouseDown, .otherMouseUp]
@@ -164,8 +186,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // 开关位置独立于布局，切换方案和取消编辑都不影响它。
-    private func installVisibilityButton() {
-        guard let screen = NSScreen.screens.first?.visibleFrame else { return }
+    private func updateScreenLayout() {
+        guard let area = NSScreen.screens.first?.padArea else { return }
+        layout.arrangePresets(in: area)
         visibilityButton?.orderOut(nil)
         let positionKey = "visibilityButtonPosition"
         var pad = Pad(keys: [], size: 64)
@@ -174,10 +197,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pad.x = x
             pad.y = y
         } else {
-            pad.move(to: CGPoint(x: screen.width - 16 - pad.size / 2, y: screen.height / 2), in: screen.size)
+            let inset = 16 + pad.size / 2
+            pad.move(to: CGPoint(x: area.width - inset, y: inset), in: area)
         }
-        let button = KeyPanel(pad: pad, slot: -1, screen: screen) { [weak self] in
-            self?.toggleVisible()
+        let button = KeyPanel(pad: pad, slot: -1, area: area) { [weak self] isDoubleClick in
+            guard let self else { return }
+            if isDoubleClick && self.editor == nil {
+                self.activateProfile(at: (self.layout.current + 1) % self.layout.allProfiles.count)
+            } else {
+                self.toggleVisible()
+            }
         }
         button.onMove = { pad in
             UserDefaults.standard.set(["x": pad.x, "y": pad.y], forKey: positionKey)
@@ -212,9 +241,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func screenChanged(_ notification: Notification) {
-        installVisibilityButton()
-        if let editor, let screen = NSScreen.screens.first?.visibleFrame {
-            editor.setFrame(screen, display: true)
+        updateScreenLayout()
+        if let editor, let area = NSScreen.screens.first?.padArea {
+            editor.draft?.area = area
+            editor.draft?.layout.arrangePresets(in: area)
+            editor.setFrame(area.canvas, display: true)
         } else if !panels.isEmpty {
             display()
         }
@@ -252,16 +283,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             requestAccess()
             return
         }
-        guard let screen = NSScreen.screens.first?.visibleFrame else { return }
+        guard let area = NSScreen.screens.first?.padArea else { return }
         panels = layout.activeProfile.pads.enumerated().map { index, pad in
-            let panel = KeyPanel(pad: pad, slot: index, screen: screen)
-            guard !layout.isPreset else { return panel }
-            panel.onMenu = { [weak self] panel, point in self?.showPadMenu(panel, at: point) }
-            panel.onMove = { [weak self] pad in
-                guard let self else { return }
-                guard let index = self.layout.activeProfile.pads.firstIndex(where: { $0.id == pad.id }) else { return }
-                self.layout.activeProfile.pads[index] = pad
-                self.layout.save()
+            let panel = KeyPanel(pad: pad, slot: index, area: area, isPreset: layout.isPreset)
+            if !layout.isPreset {
+                panel.onMenu = { [weak self] panel, point in self?.showPadMenu(panel, at: point) }
+            }
+            if !layout.isPreset || pad.mouse?.isClick == true {
+                panel.onMove = { [weak self] pad in self?.layout.savePosition(of: pad) }
             }
             return panel
         }

@@ -20,11 +20,11 @@ final class Draft: ObservableObject {
     @Published var recording: Recording?
     @Published var captured: [UInt16] = []
     @Published var message = ""
-    var area: CGSize
+    @Published var area: PadArea
     private var adding = false
     private var pressedSide: MouseAction?
 
-    init(_ layout: Layout, area: CGSize) {
+    init(_ layout: Layout, area: PadArea) {
         self.layout = layout
         self.area = area
     }
@@ -38,7 +38,9 @@ final class Draft: ObservableObject {
 
     func update(_ pad: Pad) {
         guard let index = profile.pads.firstIndex(where: { $0.id == pad.id }) else { return }
-        profile.pads[index] = pad
+        var value = pad
+        if value.mouse?.isClick != true && value.y < 0 { value.y = 0 }
+        profile.pads[index] = value
     }
 
     func deselect() {
@@ -255,7 +257,7 @@ private struct EditorInput: NSViewRepresentable {
     }
 }
 
-// 画布和运行时窗口使用相同的可见屏幕区域。
+// 编辑画布和悬浮窗口共用同一套按键坐标。
 struct Editor: View {
     @ObservedObject var draft: Draft
     let close: (Bool) -> Void
@@ -266,20 +268,20 @@ struct Editor: View {
     @State private var name = ""
 
     var body: some View {
-        GeometryReader { proxy in
+        GeometryReader { _ in
             ZStack(alignment: .top) {
                 Color.black.opacity(0.14).onTapGesture { draft.deselect() }
                 ForEach(draft.profile.pads) { pad in
-                    KeyGlyph(pad: pad, selected: draft.selection == pad.id)
+                    KeyGlyph(pad: pad, isPreset: draft.layout.isPreset, selected: draft.selection == pad.id)
                         .overlay {
                             if !draft.layout.isPreset { EditorInput(draft: draft, pad: pad) }
                         }
-                        .position(pad.center(in: proxy.size))
+                        .position(pad.center(in: draft.area))
                 }
                 if let pad = draft.selected {
                     Inspector(draft: draft, pad: pad)
                         .id(pad.id)
-                        .position(inspectorPoint(pad, proxy.size))
+                        .position(inspectorPoint(pad, draft.area))
                 }
                 VStack(spacing: 0) {
                     if !collapsed { toolbar }
@@ -310,7 +312,6 @@ struct Editor: View {
                     }
                 }
             }
-            .onChange(of: proxy.size) { draft.area = $0 }
         }
         .preferredColorScheme(.dark)
         .alert("重命名方案", isPresented: $renaming) {
@@ -336,7 +337,7 @@ struct Editor: View {
         }
     }
 
-    private func inspectorPoint(_ pad: Pad, _ size: CGSize) -> CGPoint {
+    private func inspectorPoint(_ pad: Pad, _ size: PadArea) -> CGPoint {
         let p = pad.center(in: size)
         let offset = pad.size / 2 + 165
         let x = p.x > size.width / 2 ? p.x - offset : p.x + offset
@@ -379,6 +380,8 @@ struct Editor: View {
             Button("保存") { close(true) }.buttonStyle(.borderedProminent).tint(.blue)
         }
         .controlSize(.large).padding(.horizontal, 18).padding(.vertical, 12)
+        // 为右上角的常驻开关留出空间，避免遮挡保存按钮。
+        .padding(.trailing, 80)
         .background(Color.black.opacity(0.62))
     }
 
