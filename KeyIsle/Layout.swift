@@ -154,11 +154,9 @@ struct Layout {
     // 预置方案按可用屏幕排版，再转换成普通方案的相对坐标，复制后仍可直接编辑。
     mutating func arrangePresets(in area: PadArea) {
         let diameter = 92.0
-        let spaceDiameter = 114.0
         let radius = diameter / 2
         let left = max(radius + 16, area.width * 0.026)
         let right = area.width - 16 - radius
-        // 左右各预留四个列间距，窄屏先向左展开组合键，再压缩列距。
         let step = min(max(diameter + 20, (area.width * 0.06).rounded()), floor((right - left) / 8))
 
         func pad(_ keys: [UInt16], mouse: MouseAction? = nil, size: Double = diameter,
@@ -185,42 +183,79 @@ struct Layout {
             pad([53], x: area.width * 0.06, y: max(64 + radius, area.height * 0.10))
         ]
 
-        // 右侧六行普通键下方是 Space，多余高度分给顶边和两处组间空隙。
-        let rows = 6.0
-        let margin = max(0, area.height - rows * (diameter + 12) - spaceDiameter)
-        let top = min(64, floor(margin * 0.75))
-        let available = area.height - top - min(24, margin - top) - spaceDiameter
-        let row = min(step, floor(available / rows))
-        let extra = min(row, floor((available - rows * row) / 3))
-        let topY = top + radius
-        let firstY = topY + extra
-        let wheelY = firstY + 2 * row + extra
-        let leftKeys = min(left + step, right - 8 * step)
-        let rightKeys = right - 4 * step
+        presets[1].pads = Self.keyboardPads(in: area)
+    }
 
+    // 分别从可用桌面的左下角、右下角计量，x 向内、y 向上为正，单位为 pt。
+    private struct Fan {
+        let fromRight: Bool
+        let x: CGFloat
+        let y: CGFloat
+        let firstRadius: CGFloat
+        let spacing: CGFloat
+    }
+
+    private static let leftFan = Fan(fromRight: false, x: 0, y: 0, firstRadius: 798, spacing: 160)
+    private static let rightFan = Fan(fromRight: true, x: -50, y: 0, firstRadius: 640, spacing: 160)
+
+    private static func keyboardPads(in area: PadArea) -> [Pad] {
+        // 小屏等比缩小键径和间距，大屏保留原有伸展距离。
+        let scale = min(1, area.width / 2560, area.height / 1314)
+        let width = area.width / scale
+        let height = area.height / scale
         var pads: [Pad] = []
-        func addRow(_ keys: [[UInt16]], x: CGFloat, y: CGFloat) {
-            for (column, mapping) in keys.enumerated() {
-                pads.append(pad(mapping, x: x + CGFloat(column) * step, y: y))
+
+        func place(_ value: Pad, x: CGFloat, y: CGFloat) {
+            var pad = value
+            pad.size *= scale
+            pad.move(to: CGPoint(x: (x * scale).rounded(), y: (y * scale).rounded()), in: area)
+            pads.append(pad)
+        }
+
+        let diameter = 138.0
+        func key(_ keys: UInt16...) -> Pad { Pad(keys: keys, size: diameter) }
+
+        // 顶部两组按键和右下角 Space 独立于扇形。
+        place(key(50), x: 90, y: 110)
+        place(key(56, 8), x: 250, y: 110)
+        place(key(53), x: 410, y: 110)
+        place(key(115), x: width - 524, y: 152)
+        place(key(119), x: width - 364, y: 152)
+        place(key(56, 11), x: width - 684, y: 312)
+        place(key(46), x: width - 524, y: 312)
+        place(Pad(keys: [49], size: 171), x: width - 216, y: height - 114)
+
+        // 角度从底边向上计量，按键按屏幕上从左到右的顺序传入。
+        func arc(_ fan: Fan, row: Int, degrees: ClosedRange<CGFloat>, keys: [Pad]) {
+            let radius = fan.firstRadius + CGFloat(row) * fan.spacing
+            let step = (degrees.upperBound - degrees.lowerBound) / CGFloat(max(1, keys.count - 1))
+            for (index, pad) in keys.enumerated() {
+                let offset = CGFloat(index) * step
+                let angle = (fan.fromRight ? degrees.lowerBound + offset : degrees.upperBound - offset) * .pi / 180
+                let x = fan.x + radius * cos(angle)
+                let y = fan.y + radius * sin(angle)
+                place(pad, x: fan.fromRight ? width - x : x, y: height - y)
             }
         }
 
-        addRow([[50], [56, 8], [53]], x: left, y: topY)
-        addRow([[56, 18], [56, 19], [56, 20]], x: leftKeys, y: topY + row)
-        addRow([[55, 18], [55, 19], [55, 20]], x: leftKeys, y: topY + 2 * row)
-        addRow([[56, 14], [56, 15], [56, 3]], x: leftKeys, y: topY + 3 * row)
-
-        addRow([[115], [119]], x: rightKeys + step, y: firstY)
-        addRow([[56, 11], [46], [11]], x: rightKeys, y: firstY + row)
-        for (column, action) in [MouseAction.up, .down, .side5, .side4].enumerated() {
-            pads.append(pad([], mouse: action, x: rightKeys + CGFloat(column + 1) * step, y: wheelY))
-        }
-        addRow([[12], [14], [15], [17], [3]], x: rightKeys, y: wheelY + row)
-        addRow([[18], [19], [20], [21], [23]], x: rightKeys, y: wheelY + 2 * row)
-        addRow([[6], [7], [8], [9]], x: rightKeys, y: wheelY + 3 * row)
-        let spaceY = wheelY + 4 * row + extra + (spaceDiameter - diameter) / 2
-        pads.append(pad([49], size: spaceDiameter, x: right - step, y: spaceY))
-        presets[1].pads = pads
+        arc(leftFan, row: 0, degrees: 9...81, keys: [
+            key(6), key(7), key(8), key(9), key(56, 14), key(56, 15), key(56, 3)
+        ])
+        arc(leftFan, row: 1, degrees: 19...71, keys: [
+            key(56, 18), key(56, 19), key(56, 20), key(55, 18), key(55, 19), key(55, 20)
+        ])
+        arc(rightFan, row: 0, degrees: 16...74, keys: [
+            key(18), key(19), key(20), key(21), key(23)
+        ])
+        arc(rightFan, row: 1, degrees: 21...69, keys: [
+            key(12), key(14), key(15), key(17), key(3)
+        ])
+        arc(rightFan, row: 2, degrees: 45...82, keys: [
+            key(11),
+            Pad(keys: [], mouse: .up, size: diameter), Pad(keys: [], mouse: .down, size: diameter),
+            Pad(keys: [], mouse: .side5, size: diameter), Pad(keys: [], mouse: .side4, size: diameter)
+        ])
+        return pads
     }
 
     // 预置方案只保存左右键的相对位置，兼容旧版按下标保存的方案。
