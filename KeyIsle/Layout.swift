@@ -145,8 +145,9 @@ struct Profile: Codable, Identifiable {
 struct Layout {
     // 预置方案只重排按键，固定 ID 用于跨启动恢复选择。
     private var presets = [
-        Profile(id: UUID(uuidString: "5C0EF3E7-C988-4613-A0A1-20B7C3EECE8A")!, name: "默认方案1", pads: []),
-        Profile(id: UUID(uuidString: "2126A74F-D8A3-45A3-98D4-8D9B6A19CD3F")!, name: "默认方案2", pads: [])
+        Profile(id: UUID(uuidString: "5C0EF3E7-C988-4613-A0A1-20B7C3EECE8A")!, name: "日常办公", pads: []),
+        Profile(id: UUID(uuidString: "2126A74F-D8A3-45A3-98D4-8D9B6A19CD3F")!, name: "手机wow", pads: []),
+        Profile(id: UUID(uuidString: "FBB04652-A0CA-497B-A42D-4EAEC37953CD")!, name: "7寸Pad wow", pads: [])
     ]
 
     private var presetClickPositions: [MouseAction: CGPoint] = [:]
@@ -183,7 +184,8 @@ struct Layout {
             pad([53], x: area.width * 0.06, y: max(64 + radius, area.height * 0.10))
         ]
 
-        presets[1].pads = Self.keyboardPads(in: area)
+        presets[1].pads = Self.keyboardPads(in: area, tablet: false)
+        presets[2].pads = Self.keyboardPads(in: area, tablet: true)
     }
 
     // 分别从可用桌面的左下角、右下角计量，x 向内、y 向上为正，单位为 pt。
@@ -198,7 +200,13 @@ struct Layout {
     private static let leftFan = Fan(fromRight: false, x: 0, y: 0, firstRadius: 798, spacing: 160)
     private static let rightFan = Fan(fromRight: true, x: -50, y: 0, firstRadius: 640, spacing: 160)
 
-    private static func keyboardPads(in area: PadArea) -> [Pad] {
+    // 按 7 寸 16:10 横屏等比投屏估算，设计画布每毫米约 17 pt。
+    private static let tabletLeftFan = Fan(fromRight: false, x: 0, y: 0, firstRadius: 748, spacing: 170)
+    private static let tabletRightFan = Fan(fromRight: true, x: -51, y: 0, firstRadius: 578, spacing: 170)
+
+    private static func keyboardPads(in area: PadArea, tablet: Bool) -> [Pad] {
+        let left = tablet ? tabletLeftFan : leftFan
+        let right = tablet ? tabletRightFan : rightFan
         // 小屏等比缩小键径和间距，大屏保留原有伸展距离。
         let scale = min(1, area.width / 2560, area.height / 1314)
         let width = area.width / scale
@@ -212,18 +220,24 @@ struct Layout {
             pads.append(pad)
         }
 
-        let diameter = 138.0
+        let diameter = tablet ? 144.0 : 138.0
         func key(_ keys: UInt16...) -> Pad { Pad(keys: keys, size: diameter) }
 
         // 顶部两组按键和右下角 Space 独立于扇形。
-        place(key(50), x: 90, y: 110)
-        place(key(56, 8), x: 250, y: 110)
-        place(key(53), x: 410, y: 110)
-        place(key(115), x: width - 524, y: 152)
-        place(key(119), x: width - 364, y: 152)
-        place(key(56, 11), x: width - 684, y: 312)
-        place(key(46), x: width - 524, y: 312)
-        place(Pad(keys: [49], size: 171), x: width - 216, y: height - 114)
+        let gap: CGFloat = tablet ? 180 : 160
+        // 平板左上角为远程操作时的悬浮开关留出空间。
+        let startX: CGFloat = tablet ? 200 : 90
+        place(key(50), x: startX, y: 110)
+        place(key(56, 8), x: startX + gap, y: 110)
+        place(key(53), x: startX + 2 * gap, y: 110)
+        let homeX = width - (tablet ? 507 : 524)
+        let homeY: CGFloat = tablet ? 122 : 152
+        place(key(115), x: homeX, y: homeY)
+        place(key(119), x: homeX + gap, y: homeY)
+        place(key(56, 11), x: homeX - gap, y: homeY + gap)
+        place(key(46), x: homeX, y: homeY + gap)
+        place(Pad(keys: [49], size: tablet ? 187 : 171),
+              x: width - (tablet ? 235 : 216), y: height - (tablet ? 139 : 114))
 
         // 角度从底边向上计量，按键按屏幕上从左到右的顺序传入。
         func arc(_ fan: Fan, row: Int, degrees: ClosedRange<CGFloat>, keys: [Pad]) {
@@ -238,19 +252,19 @@ struct Layout {
             }
         }
 
-        arc(leftFan, row: 0, degrees: 9...81, keys: [
+        arc(left, row: 0, degrees: tablet ? 8...82 : 9...81, keys: [
             key(6), key(7), key(8), key(9), key(56, 14), key(56, 15), key(56, 3)
         ])
-        arc(leftFan, row: 1, degrees: 19...71, keys: [
+        arc(left, row: 1, degrees: tablet ? 18...72 : 19...71, keys: [
             key(56, 18), key(56, 19), key(56, 20), key(55, 18), key(55, 19), key(55, 20)
         ])
-        arc(rightFan, row: 0, degrees: 16...74, keys: [
+        arc(right, row: 0, degrees: tablet ? 10...74 : 16...74, keys: [
             key(18), key(19), key(20), key(21), key(23)
         ])
-        arc(rightFan, row: 1, degrees: 21...69, keys: [
+        arc(right, row: 1, degrees: tablet ? 18...70 : 21...69, keys: [
             key(12), key(14), key(15), key(17), key(3)
         ])
-        arc(rightFan, row: 2, degrees: 45...82, keys: [
+        arc(right, row: 2, degrees: tablet ? 39...80 : 45...82, keys: [
             key(11),
             Pad(keys: [], mouse: .up, size: diameter), Pad(keys: [], mouse: .down, size: diameter),
             Pad(keys: [], mouse: .side5, size: diameter), Pad(keys: [], mouse: .side4, size: diameter)
