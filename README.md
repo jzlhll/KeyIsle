@@ -38,6 +38,70 @@
 
 松开左键、指针移出按钮或切换前台应用都会停止连发。移回按钮不会恢复。为防止远控断连后持续触发，每次按住最多连发 10 秒，之后需松开再按。
 
+## Agent 脚本指令
+
+启动已安装的键屿并授予辅助功能权限。让游戏保持在前台，由后台脚本在仓库根目录调用 `scripts/keyisle`。无需显示悬浮按键。脚本也可以直接调用 `"/Applications/键屿 KeyIsle.app/Contents/MacOS/KeyIsle" --agent` 并追加相同参数。用 `./scripts/keyisle --help` 查看用法。
+
+```sh
+./scripts/keyisle move w 3000
+sleep 1
+./scripts/keyisle move wd 2500
+./scripts/keyisle status
+```
+
+第一条指令按住 W，计划持续 3 秒。约 1 秒后，第二条指令保留 W 并按下 D，从此刻开始计时 2.5 秒。到期自动释放两个键。重复发送相同方向会重新计时。调用 `./scripts/keyisle stop` 可立即停止移动。
+
+方向取值为 `w`、`wa`、`a`、`sa`、`s`、`sd`、`d`、`wd`，忽略大小写。时长只接受正整数毫秒（Int64），例如 3 秒传 `3000`。实际松键时机受系统调度影响。游戏中需将 A、D 绑定为左右平移才能斜走。
+
+移动过程中触发其他技能键、组合键、滚轮或侧键，不会改变移动方向或重置移动计时。单独点按 W、A、S、D 会结束当前移动。`stop` 只停止移动，`status` 只查询移动状态。
+
+| 单次指令 | 效果 |
+| --- | --- |
+| `./scripts/keyisle key 1` | 点按数字 1，也支持 `2`、`3`、`e`、`q`、`space`、`f1`、`semicolon` 等 |
+| `./scripts/keyisle keys shift f` | 点按 Shift + F |
+| `./scripts/keyisle keys ctrl shift 1` | 点按 Control + Shift + 1 |
+| `./scripts/keyisle scroll up` | 在鼠标指针位置向上滚动一格 |
+| `./scripts/keyisle scroll down` | 在鼠标指针位置向下滚动一格 |
+| `./scripts/keyisle mouse m4` | 点击侧下键 |
+| `./scripts/keyisle mouse m5` | 点击侧上键 |
+
+单键使用 `key`，组合键使用 `keys`。组合键由 2～3 个不同的键组成，用空格分隔。连续空格会被合并，`keys shift f` 和 `keys "shift   f"` 等效。旧脚本中的 `key shift-f` 和 `key shift+f` 需改为 `keys shift f`。修饰键可写为 `shift`、`ctrl`、`alt`、`cmd`。
+
+键名忽略大小写，按美式键盘物理位置发送。符号别名不会自动按下 Shift。要发送加号或冒号对应的组合键，请用 `keys shift equal` 或 `keys shift semicolon`。建议优先使用英文键名，避免 Shell 将分号等符号解析为命令。
+
+| 物理键 | 推荐键名 | 其他写法 |
+| --- | --- | --- |
+| 空格 | `space` | |
+| 减号 | `minus` | `-` |
+| 等号和加号 | `equal` | `plus`、`=`、`+` |
+| 分号和冒号 | `semicolon` | `colon`、`;`、`:`、`；`、`：` |
+| 逗号 | `comma` | `,`、`，` |
+| 句号 | `period` | `dot`、`.`、`。` |
+| 斜杠 | `slash` | `/`、`／` |
+| 反斜杠 | `backslash` | `\` |
+| 单引号 | `quote` | `'` |
+| 左右方括号 | `leftbracket`、`rightbracket` | `[`、`]` |
+| 反引号 | `backtick` | |
+
+键盘和侧键沿用 18～24 毫秒自动松键策略。连续点击时先释放上一次单击。
+
+方向键支持英文名 `up`、`down`、`left`、`right` 和符号 `↑`、`↓`、`←`、`→`。默认可以用 `key up` 单独点按，`keys shift up`、`keys ctrl ←` 和 `keys w a` 都会报错。
+
+单独执行 `key w`、`key a`、`key s` 或 `key d` 只短按一次，若正在移动则先松开原方向，短按结束后保持静止。需要持续移动时使用 `move w 3000` 或 `move wa 3000` 等指令。
+
+建议给 `move`、`key`、`keys`、`scroll`、`mouse` 追加 `--target "$GAME_BUNDLE_ID"`，将变量设为游戏的 Bundle ID。键屿仅在指定应用位于前台时执行该条指令，不主动切换窗口。滚轮和侧键仍作用于当前指针位置。省略参数时不检查目标应用的 Bundle ID。编辑布局期间暂停接收输入指令。切换前台应用、隐藏按键、进入编辑或选择「释放全部按键」都会停止移动并释放单次输入。
+
+输入指令和 `stop` 生效后立即输出 `ok`，脚本无需等待松键。`status` 输出 `idle` 或 `moving wd` 等当前移动状态。失败时命令返回非零退出码，错误信息写入标准错误。脚本退出后键屿仍会执行到期松键。
+
+### 组合键预设
+
+| 指令 | 禁止参与 `keys` 组合的按键 |
+| --- | --- |
+| `./scripts/keyisle set 1` | W、A、S、D 和四个方向键（默认） |
+| `./scripts/keyisle set 2` | Q、W、S、E 和四个方向键 |
+
+选择在本机保存，重启后保留，所有悬浮布局共用。切换预设只影响后续的 `keys` 指令，不会中断移动或改变键位。例如方案 2 下，`keys shift q` 会被拒绝，`keys shift a` 发送 Shift + A。`key q` 仍点按 Q，`move a 3000` 仍按住 A 三秒。若组合包含移动正在按住的键，键屿会拒绝这次组合并保持移动。
+
 ## 常驻开关
 
 键屿运行时，眼睛按钮默认位于主屏幕右上角，不透明度固定为 30%。左键单击可隐藏或显示整组按键，隐藏时会停止连发。双击会按菜单栏顺序循环切换并记住方案，包括「当前方案」、自建方案和两个默认方案。选中空方案时只显示眼睛。编辑时点击眼睛只收起或恢复草稿，不切换方案。右键长按可拖动开关，位置由所有方案共用，重启后保留。

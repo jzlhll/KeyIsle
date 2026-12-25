@@ -79,7 +79,7 @@ private struct ClickGlyph: View {
 
 // 常驻开关固定为 30% 不透明度，调试开关仅影响映射按钮。
 struct KeyGlyph: View {
-    static var debug = false
+    static var debug = true
 
     let pad: Pad
     var isPreset = false
@@ -189,12 +189,9 @@ final class KeyPanel: NSPanel {
     private(set) var pad: Pad
     private let face: NSHostingView<KeyGlyph>
     private let area: PadArea
-    private let slot: Int32
+    private let tap: InputTap
     private let onVisibilityClick: ((_ isDoubleClick: Bool) -> Void)?
     private var pendingToggle: DispatchWorkItem?
-    private static weak var active: KeyPanel?
-    private var releaseTimer: Timer?
-    private var pendingMouseUp: CGEvent?
     private var gesture: PadGesture?
     private static weak var repeating: KeyPanel?
     private var repeatTask: Task<Void, Never>?
@@ -205,7 +202,7 @@ final class KeyPanel: NSPanel {
          onVisibilityClick: ((_ isDoubleClick: Bool) -> Void)? = nil) {
         self.onVisibilityClick = onVisibilityClick
         self.pad = pad
-        self.slot = Int32(slot)
+        tap = InputTap(slot: Int32(slot))
         self.area = area
         face = NSHostingView(rootView: KeyGlyph(pad: pad, isPreset: isPreset))
         let point = pad.center(in: area)
@@ -309,61 +306,9 @@ final class KeyPanel: NSPanel {
     }
 
     private func trigger() {
-        // 快速连点时先松开上一组，避免把修饰键或侧键带到下一次。
-        Self.active?.endPress()
-        if let mouse = pad.mouse {
-            if mouse.isScroll {
-                guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
-                                          wheel1: mouse.rawValue, wheel2: 0, wheel3: 0) else { return }
-                showPress(true)
-                event.flags = []
-                event.post(tap: .cghidEventTap)
-                return
-            }
-            guard let location = CGEvent(source: nil)?.location,
-                  let down = sideEvent(mouse, type: .otherMouseDown, at: location),
-                  let up = sideEvent(mouse, type: .otherMouseUp, at: location) else { return }
-            pendingMouseUp = up
-            down.post(tap: .cghidEventTap)
-        } else {
-            pad.keys.withUnsafeBufferPointer { pressButton(slot, $0.baseAddress, Int32($0.count)) }
+        if tap.send(keys: pad.keys, mouse: pad.mouse, onRelease: { [weak self] in self?.showPress(false) }) {
+            showPress(true)
         }
-        Self.active = self
-        let duration = Double.random(in: 0.018...0.024)
-        let timer = Timer(fire: Date(timeIntervalSinceNow: duration), interval: 0, repeats: false) { [weak self] _ in
-            self?.endPress()
-        }
-        releaseTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
-        showPress(true)
-    }
-
-    private func sideEvent(_ action: MouseAction, type: CGEventType, at location: CGPoint) -> CGEvent? {
-        // CGMouseButton 只有左、右、中三个命名值，侧键通过事件的按钮编号指定。
-        guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: location,
-                                  mouseButton: .center) else { return nil }
-        event.setIntegerValueField(.mouseEventButtonNumber, value: Int64(action.rawValue))
-        event.setIntegerValueField(.mouseEventClickState, value: 1)
-        event.flags = []
-        return event
-    }
-
-    private func endPress() {
-        guard let timer = releaseTimer else { return }
-        timer.invalidate()
-        releaseTimer = nil
-        Self.active = nil
-        if let up = pendingMouseUp {
-            pendingMouseUp = nil
-            if let current = CGEvent(source: nil) {
-                up.location = current.location
-                up.timestamp = current.timestamp
-            }
-            up.post(tap: .cghidEventTap)
-        } else {
-            releaseSlot(slot)
-        }
-        showPress(false)
     }
 
     fileprivate func dragLeftClick(to point: CGPoint) {
@@ -382,7 +327,7 @@ final class KeyPanel: NSPanel {
         pendingToggle?.cancel()
         pendingToggle = nil
         endLeftClick()
-        endPress()
+        tap.end()
         if let gesture, gesture.dragging { move(to: gesture.original) }
         gesture = nil
         if face.rootView.pressed || face.rootView.selected { showPress(false) }
@@ -437,7 +382,7 @@ final class KeyPanel: NSPanel {
     }
 
     private func postClick(proxy: CGEventTapProxy) {
-        Self.active?.endPress()
+        InputTap.active?.end()
         let offset = pad.clickOffset
         let point = CGPoint(x: frame.midX + offset.x,
                             y: CGDisplayBounds(CGMainDisplayID()).height - frame.midY + offset.y)

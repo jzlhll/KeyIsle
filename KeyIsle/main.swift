@@ -28,6 +28,7 @@ private final class EditorPanel: NSPanel {
 // 编辑时暂停所有输入，使用时只显示不激活应用的独立按键窗口。
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var layout = Layout.load()
+    private lazy var agentInput = AgentInput { [weak self] in self?.editor != nil }
     private var item: NSStatusItem!
     private var editor: EditorPanel?
     private var panels: [KeyPanel] = []
@@ -39,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setKeySink(postKey)
+        agentInput.listen()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(named: "MenuBarIcon")
         item.button?.image?.isTemplate = true
@@ -253,6 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func contextChanged(_ notification: Notification) { cancelInput() }
     @objc private func cancelInput() {
+        agentInput.cancel()
         visibilityButton?.cancelPress()
         mouseInput?.cancel()
         panels.forEach { $0.cancelPress() }
@@ -308,6 +311,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panels.forEach { $0.orderFrontRegardless() }
         updateVisibilityIcon()
     }
+}
+
+if CommandLine.arguments.dropFirst().first == "--agent" {
+    runAgentCommand(Array(CommandLine.arguments.dropFirst(2)))
 }
 
 let app = NSApplication.shared
