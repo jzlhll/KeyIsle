@@ -1,0 +1,2 @@
+#!/bin/sh
+exec "/Applications/键屿 KeyIsle.app/Contents/MacOS/KeyIsle" --agent "$@"

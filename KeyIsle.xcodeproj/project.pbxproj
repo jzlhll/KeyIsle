@@ -10,14 +10,18 @@
 		011CC3D4E00F5AAC7F32052B /* Input.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7A96609878C8B69BDC0838BC /* Input.cpp */; };
 		03D8A98BD1B823E66E11BD13 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 416C661D6BEC4BFB7513D699 /* Cocoa.framework */; };
 		04025CDBCED73941A7B4221B /* Overlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3F61D82FEC452166956BBEA /* Overlay.swift */; };
+		2887314A83BE5B955FF98B86 /* AgentInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = E76870600F0A6230FB9F7F3E /* AgentInput.swift */; };
 		1A17DA0483BE5B955FF98B86 /* Editor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F84D0460F0A6230FB9F7F3E /* Editor.swift */; };
+		C2F3F5E0F41B411A13C77B2E /* InputTap.swift in Sources */ = {isa = PBXBuildFile; fileRef = C82D0520B97C4FF19D3768C2 /* InputTap.swift */; };
 		2A175E2EBB204C65316739EB /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = C26F42E64FD17895F551051A /* main.swift */; };
 		A4D073CCD256A654C76FDBE9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8BF677A139692E768B2AC78A /* Assets.xcassets */; };
 		F3394F3C45CBCA3F7ADDF75A /* Layout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96EDC9F86602079AD9974319 /* Layout.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		E76870600F0A6230FB9F7F3E /* AgentInput.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgentInput.swift; sourceTree = "<group>"; };
 		0F84D0460F0A6230FB9F7F3E /* Editor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Editor.swift; sourceTree = "<group>"; };
+		C82D0520B97C4FF19D3768C2 /* InputTap.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InputTap.swift; sourceTree = "<group>"; };
 		416C661D6BEC4BFB7513D699 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = System/Library/Frameworks/Cocoa.framework; sourceTree = SDKROOT; };
 		713772CE8F84364E1AEFD50E /* Input.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = Input.h; sourceTree = "<group>"; };
 		7A96609878C8B69BDC0838BC /* Input.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; path = Input.cpp; sourceTree = "<group>"; };
@@ -51,7 +55,9 @@
 		2E70A75255E719F66F99EF32 /* KeyIsle */ = {
 			isa = PBXGroup;
 			children = (
+				E76870600F0A6230FB9F7F3E /* AgentInput.swift */,
 				0F84D0460F0A6230FB9F7F3E /* Editor.swift */,
+				C82D0520B97C4FF19D3768C2 /* InputTap.swift */,
 				7A96609878C8B69BDC0838BC /* Input.cpp */,
 				713772CE8F84364E1AEFD50E /* Input.h */,
 				96EDC9F86602079AD9974319 /* Layout.swift */,
@@ -153,7 +159,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				2887314A83BE5B955FF98B86 /* AgentInput.swift in Sources */,
 				1A17DA0483BE5B955FF98B86 /* Editor.swift in Sources */,
+				C2F3F5E0F41B411A13C77B2E /* InputTap.swift in Sources */,
 				011CC3D4E00F5AAC7F32052B /* Input.cpp in Sources */,
 				F3394F3C45CBCA3F7ADDF75A /* Layout.swift in Sources */,
 				04025CDBCED73941A7B4221B /* Overlay.swift in Sources */,

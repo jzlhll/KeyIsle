@@ -146,8 +146,9 @@ struct Profile: Codable, Identifiable {
 struct Layout {
     // 预置方案只重排按键，固定 ID 用于跨启动恢复选择。
     private var presets = [
-        Profile(id: UUID(uuidString: "5C0EF3E7-C988-4613-A0A1-20B7C3EECE8A")!, name: "默认方案1", pads: []),
-        Profile(id: UUID(uuidString: "2126A74F-D8A3-45A3-98D4-8D9B6A19CD3F")!, name: "默认方案2", pads: [])
+        Profile(id: UUID(uuidString: "5C0EF3E7-C988-4613-A0A1-20B7C3EECE8A")!, name: "日常办公", pads: []),
+        Profile(id: UUID(uuidString: "2126A74F-D8A3-45A3-98D4-8D9B6A19CD3F")!, name: "手机wow", pads: []),
+        Profile(id: UUID(uuidString: "FBB04652-A0CA-497B-A42D-4EAEC37953CD")!, name: "7寸Pad wow", pads: [])
     ]
 
     private var presetClickPositions: [MouseAction: CGPoint] = [:]
@@ -184,10 +185,11 @@ struct Layout {
             pad([53], x: area.width * 0.06, y: max(110, area.height * 0.10))
         ]
 
-        presets[1].pads = Self.keyboardPads(in: area)
+        presets[1].pads = Self.phonePads(in: area)
+        presets[2].pads = Self.tabletPads(in: area)
     }
 
-    private static func keyboardPads(in area: PadArea) -> [Pad] {
+    private static func phonePads(in area: PadArea) -> [Pad] {
         // 圆心在屏幕两侧，距屏幕底边 15% 屏高。换算为以可用桌面左上角为原点的坐标。
         let screenY = area.screen.minY + area.screen.height * 0.15
         let topToCenter = area.desktop.maxY - screenY
@@ -253,6 +255,74 @@ struct Layout {
             key(12), key(14), key(15), key(17), key(3), key(50)
         ])
         arc(fromRight: true, radius: outerRadius, centerDegrees: 56, keys: [
+            key(11),
+            Pad(keys: [], mouse: .up, size: diameter), Pad(keys: [], mouse: .down, size: diameter),
+            Pad(keys: [], mouse: .side5, size: diameter), Pad(keys: [], mouse: .side4, size: diameter)
+        ])
+        return pads
+    }
+
+    // 平板布局按 7 寸 16:10 横屏等比投屏估算，设计画布每毫米约 17 pt。
+    private static func tabletPads(in area: PadArea) -> [Pad] {
+        let scale = min(1, area.width / 2560, area.height / 1314)
+        let width = area.width / scale
+        let height = area.height / scale
+        var pads: [Pad] = []
+
+        func place(_ value: Pad, x: CGFloat, y: CGFloat) {
+            var pad = value
+            pad.size *= scale
+            pad.move(to: CGPoint(x: (x * scale).rounded(), y: (y * scale).rounded()), in: area)
+            pads.append(pad)
+        }
+
+        let diameter = 144.0
+        func key(_ keys: UInt16...) -> Pad { Pad(keys: keys, size: diameter) }
+
+        // 顶部两组按键和右下角 Space 独立于扇形。
+        let gap: CGFloat = 180
+        // 平板左上角为远程操作时的悬浮开关留出空间。
+        let startX: CGFloat = 200
+        place(key(50), x: startX, y: 110)
+        place(key(56, 8), x: startX + gap, y: 110)
+        place(key(53), x: startX + 2 * gap, y: 110)
+        let homeX = width - 507
+        let homeY: CGFloat = 122
+        place(key(115), x: homeX, y: homeY)
+        place(key(119), x: homeX + gap, y: homeY)
+        place(key(56, 11), x: homeX - gap, y: homeY + gap)
+        place(key(46), x: homeX, y: homeY + gap)
+        place(Pad(keys: [49], size: 187),
+              x: width - 235, y: height - 139)
+
+        // 平板左侧以桌面左下角为圆心，右侧圆心在右下角向外 51 pt。
+        let spacing: CGFloat = 170
+        let leftRadius: CGFloat = 748
+        let rightRadius: CGFloat = 578
+        func arc(fromRight: Bool, radius: CGFloat, degrees: ClosedRange<CGFloat>, keys: [Pad]) {
+            let step = (degrees.upperBound - degrees.lowerBound) / CGFloat(max(1, keys.count - 1))
+            for (index, pad) in keys.enumerated() {
+                let offset = CGFloat(index) * step
+                let angle = (fromRight ? degrees.lowerBound + offset : degrees.upperBound - offset) * .pi / 180
+                let x = radius * cos(angle)
+                let y = radius * sin(angle)
+                place(pad, x: fromRight ? width + 51 - x : x, y: height - y)
+            }
+        }
+
+        arc(fromRight: false, radius: leftRadius, degrees: 8...82, keys: [
+            key(6), key(7), key(8), key(9), key(56, 14), key(56, 15), key(56, 3)
+        ])
+        arc(fromRight: false, radius: leftRadius + spacing, degrees: 18...72, keys: [
+            key(56, 18), key(56, 19), key(56, 20), key(55, 18), key(55, 19), key(55, 20)
+        ])
+        arc(fromRight: true, radius: rightRadius, degrees: 10...74, keys: [
+            key(18), key(19), key(20), key(21), key(23)
+        ])
+        arc(fromRight: true, radius: rightRadius + spacing, degrees: 18...70, keys: [
+            key(12), key(14), key(15), key(17), key(3)
+        ])
+        arc(fromRight: true, radius: rightRadius + 2 * spacing, degrees: 39...80, keys: [
             key(11),
             Pad(keys: [], mouse: .up, size: diameter), Pad(keys: [], mouse: .down, size: diameter),
             Pad(keys: [], mouse: .side5, size: diameter), Pad(keys: [], mouse: .side4, size: diameter)
