@@ -37,6 +37,25 @@ private struct WheelGlyph: Shape {
     }
 }
 
+// 反引号画成长顿号，左上细、右下圆，随按钮等比缩放。
+private struct BacktickGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        let scale = min(rect.width, rect.height) / 80
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.midX + x * scale, y: rect.midY + y * scale)
+        }
+
+        var path = Path()
+        path.move(to: point(-8.3, -7.2))
+        path.addCurve(to: point(-7.2, -8.9), control1: point(-9.7, -8.6), control2: point(-8.6, -9.7))
+        path.addCurve(to: point(6.6, 3.9), control1: point(-2.6, -5.9), control2: point(3, -0.9))
+        path.addCurve(to: point(3.2, 5.9), control1: point(9.2, 7.3), control2: point(5.7, 9.3))
+        path.addCurve(to: point(-8.3, -7.2), control1: point(0.2, 1.9), control2: point(-4, -3))
+        path.closeSubpath()
+        return path
+    }
+}
+
 // 以 80 pt 设计稿为基准，绘制和发送点击共用同一个箭尾坐标。
 private struct ClickGlyph: View {
     let pad: Pad
@@ -63,7 +82,7 @@ private struct ClickGlyph: View {
         }
         ZStack {
             outlined(cross, width: 2.2, color: Color(red: 0.63, green: 0.71, blue: 0.82))
-                .compositingGroup().opacity(0.78)
+                .compositingGroup().opacity(0.83)
             outlined(arrow, width: 5.6, color: Color(red: 0.96, green: 0.97, blue: 1))
         }
     }
@@ -77,7 +96,7 @@ private struct ClickGlyph: View {
     }
 }
 
-// 常驻开关固定为 30% 不透明度，调试开关仅影响映射按钮。
+// 常驻开关使用独立的不透明度，调试开关仅影响映射按钮。
 struct KeyGlyph: View {
     static var debug = false
 
@@ -104,7 +123,7 @@ struct KeyGlyph: View {
             }
         }
         .compositingGroup()
-        .opacity(keysVisible != nil ? 0.30 : (Self.debug ? 0.06 : 1))
+        .opacity(keysVisible != nil ? 0.65 : (Self.debug ? 0.06 : 1))
         .contentShape(Circle())
         .accessibilityLabel(keysVisible.map { $0 ? "隐藏按键" : "显示按键" } ?? pad.mapping)
     }
@@ -114,18 +133,20 @@ struct KeyGlyph: View {
         let mouse = pad.label.isEmpty ? pad.mouse : nil
         return Circle()
             .fill(Color.black.opacity(pressed ? min(1, pad.opacity + 0.25) : pad.opacity))
-            .overlay(Circle().strokeBorder(.white.opacity(pressed ? 0.55 : 0.15), lineWidth: 1))
+            .overlay(Circle().strokeBorder(.white.opacity(pressed ? 0.60 : 0.20), lineWidth: 1))
             .overlay {
                 if let keysVisible {
                     Image(systemName: keysVisible ? "eye.slash" : "eye")
                         .font(.system(size: pad.size * 0.42, weight: .medium))
                         .foregroundStyle(.white.opacity(0.92))
+                } else if pad.label.isEmpty && pad.mouse == nil && pad.keys == [50] {
+                    BacktickGlyph().fill(.white.opacity(0.60))
                 } else if mouse?.isScroll == true {
                     WheelGlyph(repeats: pad.repeats)
                         .fill(style: FillStyle(eoFill: true))
                         .frame(width: pad.size * 0.32, height: pad.size * 0.64)
                         .rotationEffect(.degrees(mouse == .up ? 0 : 180))
-                        .foregroundStyle(.white.opacity(0.92))
+                        .foregroundStyle(.white.opacity(0.97))
                 } else if let mouse,
                           let icon = NSImage(named: mouse == .side5 ? "MouseSideUp" : "MouseSideDown") {
                     // AppKit 同时支持资源目录和直接打包的 PNG，缺图时回退到按键文字。
@@ -138,7 +159,7 @@ struct KeyGlyph: View {
                 } else {
                     Text(verbatim: title)
                         .font(.system(size: pad.size * 0.32, weight: .regular))
-                        .foregroundStyle(.white.opacity(isPreset ? 0.60 : 0.92))
+                        .foregroundStyle(.white.opacity(isPreset ? 0.65 : 0.97))
                         .lineLimit(1).minimumScaleFactor(0.2)
                         .padding(.horizontal, pad.size * 0.09)
                 }

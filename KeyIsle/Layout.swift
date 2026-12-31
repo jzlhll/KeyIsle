@@ -42,6 +42,7 @@ enum MouseAction: Int32, Codable {
 
 // 普通按键使用原桌面范围，鼠标左右键的画布额外覆盖底部程序坞。
 struct PadArea {
+    let screen: CGRect
     let desktop: CGRect
     let canvas: CGRect
 
@@ -57,8 +58,8 @@ struct Pad: Codable, Identifiable {
     var repeatIntervalMS = 300
     static let repeatRange = 100...2000
     var label = ""
-    var size = 80.0
-    var opacity = 0.35
+    var size = 84.0
+    var opacity = 0.40
     var x = 0.5
     var y = 0.5
 
@@ -153,11 +154,11 @@ struct Layout {
 
     // 预置方案按可用屏幕排版，再转换成普通方案的相对坐标，复制后仍可直接编辑。
     mutating func arrangePresets(in area: PadArea) {
-        let diameter = 92.0
-        let radius = diameter / 2
-        let left = max(radius + 16, area.width * 0.026)
-        let right = area.width - 16 - radius
-        let step = min(max(diameter + 20, (area.width * 0.06).rounded()), floor((right - left) / 8))
+        let diameter = 96.0
+        let inset = diameter / 2 + 14
+        let left = max(inset, area.width * 0.026)
+        let right = area.width - inset
+        let step = min(max(diameter + 16, (area.width * 0.06).rounded()), floor((right - left) / 8))
 
         func pad(_ keys: [UInt16], mouse: MouseAction? = nil, size: Double = diameter,
                  x: CGFloat, y: CGFloat) -> Pad {
@@ -180,34 +181,31 @@ struct Layout {
             pad([], mouse: .down, x: mouseX + step, y: mouseY + step),
             pad([], mouse: .left, x: mouseX, y: mouseY + 2 * step),
             pad([], mouse: .right, x: mouseX + step, y: mouseY + 2 * step),
-            pad([53], x: area.width * 0.06, y: max(64 + radius, area.height * 0.10))
+            pad([53], x: area.width * 0.06, y: max(110, area.height * 0.10))
         ]
 
         presets[1].pads = Self.keyboardPads(in: area)
     }
 
-    // 分别从可用桌面的左下角、右下角计量，x 向内、y 向上为正，单位为 pt。
-    private struct Fan {
-        let fromRight: Bool
-        let x: CGFloat
-        let y: CGFloat
-        let firstRadius: CGFloat
-        let spacing: CGFloat
-    }
-
-    private static let leftFan = Fan(fromRight: false, x: 0, y: 0, firstRadius: 798, spacing: 160)
-    private static let rightFan = Fan(fromRight: true, x: -50, y: 0, firstRadius: 640, spacing: 160)
-
     private static func keyboardPads(in area: PadArea) -> [Pad] {
-        // 小屏等比缩小键径和间距，大屏保留原有伸展距离。
-        let scale = min(1, area.width / 2560, area.height / 1314)
+        // 圆心在屏幕两侧，距屏幕底边 15% 屏高。换算为以可用桌面左上角为原点的坐标。
+        let screenY = area.screen.minY + area.screen.height * 0.15
+        let topToCenter = area.desktop.maxY - screenY
+        let spacing: CGFloat = 160
+        let outerRadius = 6 * spacing
+        let topInset: CGFloat = 110
+        let scale = min(1, area.width / 2560, area.height / 1314,
+                        topToCenter / (topInset + spacing + outerRadius))
         let width = area.width / scale
         let height = area.height / scale
+        let centerY = topToCenter / scale
+        // 额外半径用屏幕点数表示，不随扇形缩放。
+        let extraRadius: CGFloat = 2
         var pads: [Pad] = []
 
         func place(_ value: Pad, x: CGFloat, y: CGFloat) {
             var pad = value
-            pad.size *= scale
+            pad.size = pad.size * scale + 2 * extraRadius
             pad.move(to: CGPoint(x: (x * scale).rounded(), y: (y * scale).rounded()), in: area)
             pads.append(pad)
         }
@@ -215,42 +213,46 @@ struct Layout {
         let diameter = 138.0
         func key(_ keys: UInt16...) -> Pad { Pad(keys: keys, size: diameter) }
 
-        // 顶部两组按键和右下角 Space 独立于扇形。
-        place(key(50), x: 90, y: 110)
-        place(key(56, 8), x: 250, y: 110)
-        place(key(53), x: 410, y: 110)
-        place(key(115), x: width - 524, y: 152)
-        place(key(119), x: width - 364, y: 152)
-        place(key(56, 11), x: width - 684, y: 312)
-        place(key(46), x: width - 524, y: 312)
+        // 顶部按键与最外圈至少相隔一个键距，Space 保持在右下角。
+        let topRow = [key(56, 8), key(56, 11), key(46)]
+        for (index, pad) in topRow.enumerated() {
+            place(pad, x: 250 + CGFloat(index) * spacing, y: topInset)
+        }
         place(Pad(keys: [49], size: 171), x: width - 216, y: height - 114)
 
-        // 角度从底边向上计量，按键按屏幕上从左到右的顺序传入。
-        func arc(_ fan: Fan, row: Int, degrees: ClosedRange<CGFloat>, keys: [Pad]) {
-            let radius = fan.firstRadius + CGFloat(row) * fan.spacing
-            let step = (degrees.upperBound - degrees.lowerBound) / CGFloat(max(1, keys.count - 1))
+        // 用相同的弦长计算各圈角间距。程序坞占用边缘时，整排转动以保留圆弧。
+        func arc(fromRight: Bool, radius: CGFloat, centerDegrees: CGFloat, keys: [Pad]) {
+            let sideInset = (fromRight ? area.screen.maxX - area.desktop.maxX
+                                       : area.desktop.minX - area.screen.minX) / scale
+            let step = 2 * asin(spacing / (2 * radius))
+            let halfSpan = CGFloat(keys.count - 1) * step / 2
+            let margin = diameter / 2 + extraRadius / scale + 16
+            let minAngle = asin(min(1, max(0, centerY + margin - height) / radius))
+            let maxAngle = acos(min(1, (sideInset + margin) / radius))
+            // 偶数个键时让中间偏下的键对齐基准角，向上加键时原有按键保持原位。
+            let target = centerDegrees * .pi / 180 + (keys.count.isMultiple(of: 2) ? step / 2 : 0)
+            let middle = min(maxAngle - halfSpan, max(minAngle + halfSpan, target))
             for (index, pad) in keys.enumerated() {
-                let offset = CGFloat(index) * step
-                let angle = (fan.fromRight ? degrees.lowerBound + offset : degrees.upperBound - offset) * .pi / 180
-                let x = fan.x + radius * cos(angle)
-                let y = fan.y + radius * sin(angle)
-                place(pad, x: fan.fromRight ? width - x : x, y: height - y)
+                let offset = CGFloat(index) * step - halfSpan
+                let angle = fromRight ? middle + offset : middle - offset
+                let x = radius * cos(angle) - sideInset
+                place(pad, x: fromRight ? width - x : x, y: centerY - radius * sin(angle))
             }
         }
 
-        arc(leftFan, row: 0, degrees: 9...81, keys: [
+        arc(fromRight: false, radius: 5 * spacing, centerDegrees: 40, keys: [
             key(6), key(7), key(8), key(9), key(56, 14), key(56, 15), key(56, 3)
         ])
-        arc(leftFan, row: 1, degrees: 19...71, keys: [
-            key(56, 18), key(56, 19), key(56, 20), key(55, 18), key(55, 19), key(55, 20)
+        arc(fromRight: false, radius: outerRadius, centerDegrees: 56, keys: [
+            key(56, 18), key(56, 19), key(56, 20)
         ])
-        arc(rightFan, row: 0, degrees: 16...74, keys: [
+        arc(fromRight: true, radius: 4 * spacing, centerDegrees: 40, keys: [
             key(18), key(19), key(20), key(21), key(23)
         ])
-        arc(rightFan, row: 1, degrees: 21...69, keys: [
-            key(12), key(14), key(15), key(17), key(3)
+        arc(fromRight: true, radius: 5 * spacing, centerDegrees: 40, keys: [
+            key(12), key(14), key(15), key(17), key(3), key(50)
         ])
-        arc(rightFan, row: 2, degrees: 45...82, keys: [
+        arc(fromRight: true, radius: outerRadius, centerDegrees: 56, keys: [
             key(11),
             Pad(keys: [], mouse: .up, size: diameter), Pad(keys: [], mouse: .down, size: diameter),
             Pad(keys: [], mouse: .side5, size: diameter), Pad(keys: [], mouse: .side4, size: diameter)

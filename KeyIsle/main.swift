@@ -12,7 +12,7 @@ private extension NSScreen {
         let desktop = visibleFrame
         let canvas = CGRect(x: desktop.minX, y: frame.minY, width: desktop.width,
                             height: desktop.maxY - frame.minY)
-        return PadArea(desktop: desktop, canvas: canvas)
+        return PadArea(screen: frame, desktop: desktop, canvas: canvas)
     }
 }
 
@@ -191,13 +191,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         layout.arrangePresets(in: area)
         visibilityButton?.orderOut(nil)
         let positionKey = "visibilityButtonPosition"
-        var pad = Pad(keys: [], size: 64)
+        var pad = Pad(keys: [], size: 68)
         if let position = UserDefaults.standard.dictionary(forKey: positionKey) as? [String: Double],
            let x = position["x"], let y = position["y"] {
             pad.x = x
             pad.y = y
         } else {
-            let inset = 16 + pad.size / 2
+            let inset: CGFloat = 48
             pad.move(to: CGPoint(x: area.width - inset, y: inset), in: area)
         }
         let button = KeyPanel(pad: pad, slot: -1, area: area) { [weak self] isDoubleClick in
